@@ -30,7 +30,7 @@ jobs:
           name: Vinylight-win-x64
           path: dist/
 
-  # Pushing a tag such as v0.4.0 publishes a download on the Releases page.
+  # A new tag such as v0.4.1 puts the download on the Releases page.
   release:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: build
@@ -50,4 +50,9 @@ jobs:
           Compress-Archive dist/* Vinylight-win-x64.zip
           $hash = (Get-FileHash Vinylight-win-x64.zip -Algorithm SHA256).Hash.ToLower()
           "$hash  Vinylight-win-x64.zip" | Out-File SHA256SUMS.txt -Encoding ascii
-          gh release create $env:GITHUB_REF_NAME Vinylight-win-x64.zip SHA256SUMS.txt --repo $env:GITHUB_REPOSITORY --title "Vinylight $env:GITHUB_REF_NAME" --generate-notes
+          # The release may already exist when it was written on GitHub's own page.
+          gh release view $env:GITHUB_REF_NAME --repo $env:GITHUB_REPOSITORY *> $null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $env:GITHUB_REF_NAME --repo $env:GITHUB_REPOSITORY --title "Vinylight $env:GITHUB_REF_NAME" --generate-notes
+          }
+          gh release upload $env:GITHUB_REF_NAME Vinylight-win-x64.zip SHA256SUMS.txt --repo $env:GITHUB_REPOSITORY --clobber
