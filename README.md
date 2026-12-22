@@ -79,3 +79,5 @@ Bug reports and ideas are welcome in [Issues](https://github.com/Lunakart-dot/Vi
 Vinylight is free software under the [GNU GPL v3](LICENSE): anyone can use, change and share it, and shared versions must stay open too. Bundled fonts and libraries are listed in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).
 
 Vinylight is not affiliated with or endorsed by Spotify, LRCLIB or the AMLL project. Lyrics belong to their owners and are not included in this repository.
+
+Made by [@aniketz_2310](https://instagram.com/aniketz_2310)
