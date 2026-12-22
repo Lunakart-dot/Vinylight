@@ -1,0 +1,230 @@
+using System.Net;
+using Vinylight.Core;
+using Xunit;
+
+public class ParserTests
+{
+    [Fact]
+    public void Lrc_line_times_are_spread_over_words_in_order()
+    {
+        var doc = LrcParser.Parse("[ar:x]\n[00:10.00]hello little world\n[00:12.50]\n[00:20.00][00:30.00]again", "t");
+        Assert.False(doc.WordSynced);
+        Assert.Equal([10, 20, 30], doc.Lines.Select(l => l.Start));
+        Assert.Equal("hello little world", doc.Lines[0].Text);
+        Assert.Equal(3, doc.Lines[0].Words.Count);
+        Assert.True(doc.Lines[0].End <= 12.5);
+        Assert.All(doc.Lines[0].Words.Zip(doc.Lines[0].Words.Skip(1)), p => Assert.Equal(p.First.End, p.Second.Start, 6));
+    }
+
+    [Fact]
+    public void Lrc_word_tags_and_offset_are_used()
+    {
+        var doc = LrcParser.Parse("[offset:500]\n[00:10.00]<00:10.00>one <00:10.40>two<00:11.00>", "t");
+        Assert.True(doc.WordSynced);
+        Assert.Equal("one two", doc.Lines[0].Text);
+        Assert.Equal(9.9, doc.Lines[0].Words[1].Start, 3);
+        Assert.Equal(10.5, doc.Lines[0].Words[1].End, 3);
+    }
+
+    [Fact]
+    public void A_long_gap_does_not_stretch_the_line()
+    {
+        var doc = LrcParser.Parse("[00:10.00]just four short words\n[00:40.00]next", "t");
+        Assert.True(doc.Lines[0].End < 15);
+    }
+
+    [Fact]
+    public void Ttml_keeps_syllables_and_skips_translations()
+    {
+        const string ttml = """
+            <tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata"><body><div>
+            <p begin="1:01.0" end="1:03.0"><span begin="1:01.0" end="1:01.5">Riv</span><span begin="1:01.5" end="1:02.0">er</span> <span begin="1:02.0" end="1:03.0">light</span><span ttm:role="x-translation">nope</span></p>
+            </div></body></tt>
+            """;
+        var doc = TtmlParser.Parse(ttml, "t");
+        Assert.True(doc.WordSynced);
+        Assert.Equal("River light", doc.Lines[0].Text);
+        Assert.Equal(61.5, doc.Lines[0].Words[1].Start, 3);
+    }
+
+    [Fact]
+    public void Lyricsfile_words_and_plain_lines_both_work()
+    {
+        const string yaml = "version: '1.0'\nlines:\n  - text: 'a b'\n    start_ms: 1000\n    end_ms: 2000\n    words:\n      - text: 'a '\n        start_ms: 1000\n      - text: 'b'\n        start_ms: 1600\n  - text: 'line only'\n    start_ms: 3000\n";
+        var doc = LyricsfileParser.Parse(yaml, "t")!;
+        Assert.True(doc.WordSynced);
+        Assert.Equal(1.6, doc.Lines[0].Words[0].End, 3);
+        Assert.Equal(2.0, doc.Lines[0].Words[1].End, 3);
+        Assert.Equal(2, doc.Lines[1].Words.Count);
+    }
+
+    [Fact]
+    public void Index_finds_the_current_line()
+    {
+        var doc = LrcParser.Parse("[00:01.00]a\n[00:02.00]b\n[00:03.00]c", "t");
+        Assert.Equal([-1, 0, 1, 2], new[] { 0.5, 1, 2.9, 99 }.Select(doc.IndexAt));
+    }
+
+    [Fact]
+    public void Japanese_is_split_by_character() => Assert.Equal(["夜", "に", "go ", "now"], WordEstimator.Tokenize("夜にgo now"));
+}
+
+public class MatcherTests
+{
+    [Theory]
+    [InlineData("Song (feat. Someone)", "Song", true)]
+    [InlineData("Song - 2011 Remaster", "Song", true)]
+    [InlineData("Song - Remastered 2009", "Song", true)]
+    [InlineData("Déjà Vu", "deja vu", true)]
+    [InlineData("Song - Live at Home", "Song", false)]
+    [InlineData("Song (Remix)", "Song", false)]
+    public void Titles(string a, string b, bool same) => Assert.Equal(same, TrackMatcher.TitleKey(a) == TrackMatcher.TitleKey(b));
+
+    [Fact]
+    public void Amll_index_matches_any_title_and_artist()
+    {
+        var index = AmllProvider.ParseIndex(["""{"metadata":[["artists",["A & B"]],["musicName",["One","Uno"]]],"rawLyricFile":"f.ttml"}"""]);
+        var hit = Assert.Single(index[TrackMatcher.TitleKey("uno")]);
+        Assert.True(hit.Artists.Overlaps(TrackMatcher.ArtistKeys("B")));
+        Assert.False(hit.Artists.Overlaps(TrackMatcher.ArtistKeys("C")));
+    }
+}
+
+public class ClockTests
+{
+    [Fact]
+    public void Runs_between_samples_and_stops_on_pause()
+    {
+        var c = new PlaybackClock { Duration = 200 };
+        c.TrackChanged(100);
+        c.Update(30, 98, true, 100);
+        Assert.Equal(32, c.PositionAt(100), 3);
+        Assert.Equal(42, c.PositionAt(110), 3);
+        c.Update(30, 98, false, 110);
+        Assert.Equal(42, c.PositionAt(130), 3);
+        c.Update(30, 98, true, 130);
+        Assert.Equal(43, c.PositionAt(131), 3);
+    }
+
+    [Fact]
+    public void Seeks_jump_and_small_errors_are_smoothed()
+    {
+        var c = new PlaybackClock { Duration = 200 };
+        c.TrackChanged(0);
+        c.Update(0, 0, true, 0);
+        c.Update(10.2, 10, true, 10);
+        Assert.Equal(10, c.PositionAt(10), 3);
+        Assert.Equal(15.2, c.PositionAt(15), 3);
+        c.Update(90, 16, true, 16);
+        Assert.Equal(90, c.PositionAt(16), 3);
+    }
+
+    [Fact]
+    public void New_track_restarts_unless_its_position_already_arrived()
+    {
+        var c = new PlaybackClock { Duration = 200 };
+        c.TrackChanged(0);
+        c.Update(100, 0, true, 0);
+        c.TrackChanged(50);
+        Assert.Equal(0, c.PositionAt(50), 3);
+        c.Update(0, 80, true, 80);
+        c.TrackChanged(80.5);
+        Assert.Equal(0.5, c.PositionAt(80.5), 3);
+    }
+}
+
+public class HexColourTests
+{
+    [Theory]
+    [InlineData("#FF5CAA", true)]
+    [InlineData(" ff5caa ", true)]
+    [InlineData("#abc", true)]
+    [InlineData("#12345", false)]
+    [InlineData("#GGGGGG", false)]
+    [InlineData("Auto", false)]
+    [InlineData("", false)]
+    public void Accepts_only_hex(string text, bool ok) => Assert.Equal(ok, HexColour.TryParse(text, out _));
+
+    [Fact]
+    public void Reads_one_or_two_colours()
+    {
+        Assert.Equal((new Rgb(255, 0, 0), new Rgb(0, 0, 255)), HexColour.ParsePair("#FF0000,#0000FF"));
+        Assert.Equal((new Rgb(0xAA, 0xBB, 0xCC), new Rgb(0xAA, 0xBB, 0xCC)), HexColour.ParsePair("#abc"));
+        Assert.Null(HexColour.ParsePair(""));
+    }
+}
+
+public class SignalTests
+{
+    [Fact]
+    public void Palette_finds_both_colours_and_handles_grey()
+    {
+        var px = new byte[400];
+        for (int i = 0; i < 100; i++) { bool red = i < 60; px[i * 4] = (byte)(red ? 0 : 220); px[i * 4 + 2] = (byte)(red ? 220 : 0); }
+        var (a, b) = Palette.FromBgra(px);
+        Assert.True(a.R > 200 && a.B < 120);
+        Assert.True(b.B > 200 && b.R < 120);
+        Array.Fill(px, (byte)128);
+        Assert.Equal(Palette.Neutral, Palette.FromBgra(px));
+    }
+
+    [Fact]
+    public void Beat_level_peaks_on_kicks_and_ignores_silence()
+    {
+        const int rate = 48000;
+        var d = new BeatDetector(rate);
+        double onKick = 0, between = 1;
+        for (int i = 0; i < rate * 6; i++)
+        {
+            double t = (double)i / rate, inBeat = t % 0.5;
+            double kick = Math.Sin(2 * Math.PI * 60 * inBeat) * Math.Exp(-inBeat * 25);
+            d.Add((float)(0.6 * kick + 0.1 * Math.Sin(2 * Math.PI * 3000 * t)));
+            if (t > 4 && inBeat is > 0.03 and < 0.06) onKick = Math.Max(onKick, d.Level);
+            if (t > 4 && inBeat > 0.45) between = Math.Min(between, d.Level);
+        }
+        Assert.True(onKick > 0.8, $"kick {onKick}");
+        Assert.True(between < 0.3, $"between {between}");
+        for (int i = 0; i < rate * 2; i++) d.Add(0);
+        Assert.True(d.Level < 0.01);
+    }
+}
+
+public sealed class ServiceTests : IDisposable
+{
+    private readonly string _dir = Directory.CreateTempSubdirectory().FullName;
+    public void Dispose() => Directory.Delete(_dir, true);
+
+    private sealed class Fake(Func<HttpRequestMessage, HttpResponseMessage> answer) : HttpMessageHandler
+    {
+        public int Calls;
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage r, CancellationToken ct) { Calls++; return Task.FromResult(answer(r)); }
+    }
+
+    private static readonly Track T = new("Song", "Me", "Album", 100);
+
+    [Fact]
+    public async Task Search_prefers_word_sync_and_result_is_cached()
+    {
+        var fake = new Fake(r => r.RequestUri!.AbsolutePath.EndsWith("/get")
+            ? new(HttpStatusCode.OK) { Content = new StringContent("""{"syncedLyrics":"[00:01.00]line","duration":100}""") }
+            : new(HttpStatusCode.OK) { Content = new StringContent("""[{"syncedLyrics":"[00:01.00]wrong","duration":150,"hasWordSync":true},{"duration":101,"hasWordSync":true,"lyricsfile":"lines:\n  - text: hi\n    start_ms: 5\n    words:\n      - text: hi\n        start_ms: 5\n"}]""") });
+        var service = new LyricsService([new LrclibProvider(new HttpClient(fake))], _dir);
+        var doc = await service.FindAsync(T, default);
+        Assert.True(doc!.WordSynced);
+        Assert.Equal("hi", doc.Lines[0].Text);
+        int calls = fake.Calls;
+        Assert.Equal("hi", (await service.FindAsync(T, default))!.Lines[0].Text);
+        Assert.Equal(calls, fake.Calls);
+    }
+
+    [Fact]
+    public async Task Offline_is_reported_and_not_cached()
+    {
+        bool online = false;
+        var fake = new Fake(_ => online ? new(HttpStatusCode.NotFound) : throw new HttpRequestException("offline"));
+        var service = new LyricsService([new LrclibProvider(new HttpClient(fake))], _dir);
+        await Assert.ThrowsAsync<LyricsUnavailableException>(() => service.FindAsync(T, default));
+        online = true;
+        Assert.Null(await service.FindAsync(T, default));
+    }
+}
