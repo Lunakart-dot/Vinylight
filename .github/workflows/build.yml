@@ -1,0 +1,53 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet test tests/Vinylight.Tests -c Release
+      - run: dotnet publish src/Vinylight -c Release -o publish
+      - name: Pack
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory dist | Out-Null
+          Copy-Item publish/Vinylight.exe, LICENSE, THIRD-PARTY-NOTICES.txt dist
+          Copy-Item src/Vinylight/Fonts/LICENSES.txt dist/FONT-LICENSES.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Vinylight-win-x64
+          path: dist/
+
+  # Pushing a tag such as v0.4.0 publishes a download on the Releases page.
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: Vinylight-win-x64
+          path: dist
+      - name: Publish the release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          Compress-Archive dist/* Vinylight-win-x64.zip
+          $hash = (Get-FileHash Vinylight-win-x64.zip -Algorithm SHA256).Hash.ToLower()
+          "$hash  Vinylight-win-x64.zip" | Out-File SHA256SUMS.txt -Encoding ascii
+          gh release create $env:GITHUB_REF_NAME Vinylight-win-x64.zip SHA256SUMS.txt --repo $env:GITHUB_REPOSITORY --title "Vinylight $env:GITHUB_REF_NAME" --generate-notes

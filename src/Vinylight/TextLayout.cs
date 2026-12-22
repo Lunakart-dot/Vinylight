@@ -1,0 +1,145 @@
+using System.Globalization;
+using System.Windows;
+using System.Windows.Media;
+using Vinylight.Core;
+
+namespace Vinylight;
+
+/// <summary>A font that ships inside the app, with Windows fonts for letters it doesn't have.</summary>
+public sealed record Face(string Family, FontWeight Weight, bool UpperCase = false, double LineHeight = 1.08)
+{
+    public static readonly Face Bold = new("Inter Display", FontWeights.ExtraBold);
+    public static readonly Face Black = new("Inter Display", FontWeights.Black);
+    public static readonly Face Soft = new("Inter Display", FontWeights.SemiBold, LineHeight: 1.15);
+    public static readonly Face Poster = new("Anton", FontWeights.Normal, UpperCase: true);
+    public static readonly Face Tube = new("Varela Round", FontWeights.Normal, LineHeight: 1.25);
+
+    private Typeface? _typeface;
+    public Typeface Typeface => _typeface ??= new Typeface(new FontFamily(new Uri("pack://application:,,,/"), $"./Fonts/#{Family}, Segoe UI"), FontStyles.Normal, Weight, FontStretches.Normal);
+}
+
+/// <summary>One word or syllable in place.</summary>
+public sealed record Piece(Geometry Shape, double X, double Width, double Start, double End, int Row)
+{
+    /// <summary>A stored picture for styles that need one for each word.</summary>
+    public ImageSource? Lit;
+}
+
+public sealed record TextLayout(IReadOnlyList<Piece> Pieces, Geometry Outline, Size Size, double Font)
+{
+    /// <summary>Pictures of the finished line before and after it is sung, so waiting lines cost almost nothing.</summary>
+    public ImageSource? Shadow, Unsung, Sung;
+    public double Margin => Font * 0.9;
+    public Rect ImageAt => new(-Margin, -Margin, Size.Width + 2 * Margin, Size.Height + 2 * Margin);
+
+    public static FormattedText Format(string text, Face face, double font, double dpi) =>
+        new(face.UpperCase ? text.ToUpper(CultureInfo.CurrentCulture) : text, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, face.Typeface, font, Brushes.White, dpi);
+
+    private static bool CanBreakAfter(IReadOnlyList<LyricWord> words, int i)
+    {
+        // Syllables of one word stay together, so a row only breaks after a space or next to a Han or kana character.
+        if (i == words.Count - 1) return true;
+        string t = words[i].Text, n = words[i + 1].Text;
+        return t.EndsWith(' ') || t.Length > 0 && WordEstimator.IsCjk(t[^1]) || n.Length > 0 && WordEstimator.IsCjk(n[0]);
+    }
+
+    /// <summary>Groups syllables into whole words, as index ranges.</summary>
+    public static List<(int From, int To)> Chunks(IReadOnlyList<LyricWord> words)
+    {
+        var chunks = new List<(int, int)>();
+        int from = 0;
+        for (int i = 0; i < words.Count; i++)
+            if (CanBreakAfter(words, i)) { chunks.Add((from, i + 1)); from = i + 1; }
+        return chunks;
+    }
+
+    /// <param name="align">0 for left, 0.5 for centre, 1 for right.</param>
+    public static TextLayout Flow(IReadOnlyList<LyricWord> words, Face face, double font, double maxWidth, double align, double dpi)
+    {
+        var made = words.Select(w => Format(w.Text, face, font, dpi)).ToList();
+        double Width((int From, int To) c) => made.Skip(c.From).Take(c.To - c.From).Sum(m => m.WidthIncludingTrailingWhitespace);
+
+        var rows = new List<(int From, int To, double Width)>();
+        foreach (var chunk in Chunks(words))
+        {
+            double w = Width(chunk);
+            if (rows.Count > 0 && rows[^1].Width + w <= maxWidth) rows[^1] = (rows[^1].From, chunk.To, rows[^1].Width + w);
+            else rows.Add((chunk.From, chunk.To, w));
+        }
+
+        // Centre by the visible ink, not by the space after the last word.
+        double Ink((int From, int To, double Width) r) => r.Width - made[r.To - 1].WidthIncludingTrailingWhitespace + made[r.To - 1].Width;
+        double width = rows.Count == 0 ? 0 : rows.Max(Ink), rowHeight = font * face.LineHeight, y = 0;
+        var pieces = new List<Piece>();
+        for (int k = 0; k < rows.Count; k++)
+        {
+            double x = (width - Ink(rows[k])) * align;
+            for (int i = rows[k].From; i < rows[k].To; i++)
+            {
+                // Fonts leave different room above their letters. Measuring from the baseline makes every face sit alike.
+                var shape = made[i].BuildGeometry(new Point(x, y + rowHeight * 0.5 + font * 0.36 - made[i].Baseline));
+                pieces.Add(new Piece(Draw.Frozen(shape), x, made[i].Width, words[i].Start, words[i].End, k));
+                x += made[i].WidthIncludingTrailingWhitespace;
+            }
+            y += rowHeight;
+        }
+        return Finish(pieces, new Size(width, y), font);
+    }
+
+    /// <summary>Sets a line as a block where every row is stretched to the same width, like a gig poster.</summary>
+    public static TextLayout Block(IReadOnlyList<LyricWord> words, Face face, Size box, double dpi)
+    {
+        const double unit = 100;
+        var chunks = Chunks(words);
+        int letters = words.Sum(w => w.Text.Trim().Length);
+        double target = Math.Max(5, Math.Sqrt(letters * 3.2));
+
+        var rows = new List<(int From, int To)>();
+        int length = 0;
+        foreach (var c in chunks)
+        {
+            int n = words.Skip(c.From).Take(c.To - c.From).Sum(w => w.Text.Length);
+            if (rows.Count > 0 && length + n * 0.5 <= target) { rows[^1] = (rows[^1].From, c.To); length += n; }
+            else { rows.Add(c); length = n; }
+        }
+
+        var pieces = new List<Piece>();
+        double y = 0, width = box.Width, gap = width * 0.025;
+        for (int k = 0; k < rows.Count; k++)
+        {
+            var made = Enumerable.Range(rows[k].From, rows[k].To - rows[k].From).Select(i => (Word: words[i], Text: Format(words[i].Text, face, unit, dpi))).ToList();
+            double natural = made.Sum(m => m.Text.WidthIncludingTrailingWhitespace) - made[^1].Text.WidthIncludingTrailingWhitespace + made[^1].Text.Width;
+            // A very short row would tower over the others.
+            double scale = Math.Min(width / Math.Max(1, natural), width / unit * 0.62);
+            var raw = new List<(LyricWord Word, Geometry Shape, double X, double Width)>();
+            double x = 0;
+            var ink = Rect.Empty;
+            foreach (var m in made)
+            {
+                var g = m.Text.BuildGeometry(new Point(x, 0));
+                if (!g.Bounds.IsEmpty) ink.Union(g.Bounds);
+                raw.Add((m.Word, g, x, m.Text.Width));
+                x += m.Text.WidthIncludingTrailingWhitespace;
+            }
+            if (ink.IsEmpty) continue;
+            var place = new Matrix(scale, 0, 0, scale, 0, y - ink.Top * scale);
+            foreach (var r in raw)
+            {
+                var g = Geometry.Combine(Geometry.Empty, r.Shape, GeometryCombineMode.Union, new MatrixTransform(place), 0.05, ToleranceType.Absolute);
+                pieces.Add(new Piece(Draw.Frozen(g), r.X * scale, r.Width * scale, r.Word.Start, r.Word.End, k));
+            }
+            y += ink.Height * scale + gap;
+        }
+        double height = Math.Max(1, y - gap);
+        if (height > box.Height)
+            return Block(words, face, new Size(box.Width * box.Height / height * 0.99, box.Height), dpi);
+        return Finish(pieces, new Size(width, height), Math.Min(box.Height * 0.2, width * 0.12));
+    }
+
+    private static TextLayout Finish(List<Piece> pieces, Size size, double font)
+    {
+        var outline = new GeometryGroup { FillRule = FillRule.Nonzero };
+        foreach (var p in pieces) outline.Children.Add(p.Shape);
+        return new TextLayout(pieces, Draw.Frozen(outline), size, font);
+    }
+}

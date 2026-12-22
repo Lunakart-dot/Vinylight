@@ -1,0 +1,165 @@
+using System.IO;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Effects;
+using System.Windows.Media.Imaging;
+using Vinylight.Core;
+
+namespace Vinylight;
+
+/// <summary>What is playing and how it is coloured. The desktop overlay and the full-screen view both draw from it.</summary>
+public sealed class Scene
+{
+    public LyricsDoc? Doc { get; set; }
+    public string Title { get; set; } = "";
+    public string Artist { get; set; } = "";
+    public BitmapSource Art { get; set; }
+    public Color A { get; private set; }
+    public Color B { get; private set; }
+
+    public Scene()
+    {
+        SetColours(Palette.Neutral);
+        Art = PlaceholderArt(A, B);
+    }
+
+    public void SetColours((Rgb First, Rgb Second) c)
+    {
+        A = Color.FromRgb(c.First.R, c.First.G, c.First.B);
+        B = Color.FromRgb(c.Second.R, c.Second.G, c.Second.B);
+    }
+
+    /// <summary>A soft two-colour picture for songs without a cover.</summary>
+    public static BitmapSource PlaceholderArt(Color a, Color b)
+    {
+        var visual = new DrawingVisual();
+        using (var dc = visual.RenderOpen())
+        {
+            var all = new Rect(0, 0, 300, 300);
+            dc.DrawRectangle(Draw.Solid(Color.FromRgb(22, 12, 34)), null, all);
+            foreach (var (c, x, y) in new[] { (a, 0.35, 0.25), (b, 0.7, 0.75), (a, 0.1, 0.85) })
+            {
+                var centre = new Point(x, y);
+                dc.DrawRectangle(Draw.Frozen(new RadialGradientBrush(c, Color.FromArgb(0, c.R, c.G, c.B)) { Center = centre, GradientOrigin = centre, RadiusX = 0.5, RadiusY = 0.5 }), null, all);
+            }
+        }
+        return Draw.Render(visual, new Size(300, 300), 1);
+    }
+
+    /// <summary>The background brush for a setting, or null when the desktop should show through.</summary>
+    public Brush? Background(string setting, bool fullScreen)
+    {
+        if (HexColour.TryParse(setting, out var c)) return Draw.Solid(Color.FromRgb(c.R, c.G, c.B));
+        return setting switch
+        {
+            "Dark" => Draw.Solid(Color.FromRgb(6, 6, 8)),
+            "Haze" => Haze(),
+            "Picture" => (Brush?)Picture() ?? (fullScreen ? Draw.Solid(Colors.Black) : null),
+            "None" => fullScreen ? Draw.Solid(Colors.Black) : null,
+            _ => fullScreen ? Draw.Solid(Color.FromRgb(6, 6, 8)) : Haze(),
+        };
+    }
+
+    public static bool IsLight(string setting) => HexColour.TryParse(setting, out var c) && Draw.Luminance(Color.FromRgb(c.R, c.G, c.B)) > 0.62;
+
+    private (BitmapSource Art, ImageBrush Brush)? _haze;
+
+    /// <summary>The cover, blurred and darkened.</summary>
+    public ImageBrush Haze()
+    {
+        if (_haze is { } known && known.Art == Art) return known.Brush;
+        var size = new Size(320, 180);
+        var visual = new ContainerVisual();
+        var cover = new DrawingVisual { Effect = new BlurEffect { Radius = 45, KernelType = KernelType.Gaussian } };
+        using (var dc = cover.RenderOpen()) dc.DrawImage(Art, new Rect(-60, -130, 440, 440));
+        visual.Children.Add(cover);
+        var shade = new DrawingVisual();
+        using (var dc = shade.RenderOpen()) dc.DrawRectangle(Draw.Solid(Color.FromArgb(165, 4, 3, 8)), null, new Rect(size));
+        visual.Children.Add(shade);
+        var brush = Draw.Frozen(new ImageBrush(Draw.Render(visual, size, 1)) { Stretch = Stretch.UniformToFill });
+        _haze = (Art, brush);
+        return brush;
+    }
+
+    private static ImageBrush? Picture()
+    {
+        try
+        {
+            var picture = ReadPicture(Settings.PicturePath);
+            var visual = new DrawingVisual();
+            var size = new Size(picture.PixelWidth, picture.PixelHeight);
+            using (var dc = visual.RenderOpen())
+            {
+                dc.DrawImage(picture, new Rect(size));
+                // A shade keeps white text readable on bright pictures.
+                dc.DrawRectangle(Draw.Solid(Color.FromArgb(100, 0, 0, 0)), null, new Rect(size));
+            }
+            return Draw.Frozen(new ImageBrush(Draw.Render(visual, size, 1)) { Stretch = Stretch.UniformToFill });
+        }
+        catch (Exception e) { Log.Write($"Could not open the background picture: {e.Message}"); return null; }
+    }
+
+    /// <summary>Opens any picture Windows can read. Large ones are shrunk to save memory. Throws when it isn't a picture.</summary>
+    public static BitmapSource ReadPicture(string path)
+    {
+        using var file = File.OpenRead(path);
+        var image = new BitmapImage();
+        image.BeginInit();
+        image.CacheOption = BitmapCacheOption.OnLoad;
+        image.DecodePixelWidth = 1600;
+        image.StreamSource = file;
+        image.EndInit();
+        return Draw.Frozen(image);
+    }
+}
+
+internal static class Draw
+{
+    public static T Frozen<T>(T f) where T : Freezable { f.Freeze(); return f; }
+    public static SolidColorBrush Solid(Color c) => Frozen(new SolidColorBrush(c));
+    public static Color Fade(Color c, double alpha) => Color.FromArgb((byte)(255 * Math.Clamp(alpha, 0, 1)), c.R, c.G, c.B);
+    public static Color Mix(Color a, Color b, double k)
+    {
+        k = Math.Clamp(k, 0, 1);
+        return Color.FromRgb((byte)(a.R + (b.R - a.R) * k), (byte)(a.G + (b.G - a.G) * k), (byte)(a.B + (b.B - a.B) * k));
+    }
+
+    public static double Luminance(Color c) => (0.299 * c.R + 0.587 * c.G + 0.114 * c.B) / 255;
+    public static double Ease(double x) { x = Math.Clamp(x, 0, 1); return 1 - Math.Pow(1 - x, 3); }
+
+    public static BitmapSource Render(Visual visual, Size size, double dpi)
+    {
+        var bitmap = new RenderTargetBitmap(Math.Max(1, (int)Math.Ceiling(size.Width * dpi)), Math.Max(1, (int)Math.Ceiling(size.Height * dpi)), 96 * dpi, 96 * dpi, PixelFormats.Pbgra32);
+        bitmap.Render(visual);
+        return Frozen(bitmap);
+    }
+
+    /// <summary>A blurred copy of a shape. Blurring is slow, so callers keep the result.</summary>
+    public static Visual Blurred(Geometry shape, Color colour, double stroke, double blur, double opacity, Vector offset, bool fill = true)
+    {
+        var visual = new DrawingVisual { Effect = new BlurEffect { Radius = blur, KernelType = KernelType.Gaussian }, Opacity = opacity };
+        using var dc = visual.RenderOpen();
+        dc.PushTransform(new TranslateTransform(offset.X, offset.Y));
+        var brush = Solid(colour);
+        dc.DrawGeometry(fill ? brush : null, stroke > 0 ? RoundPen(brush, stroke) : null, shape);
+        return visual;
+    }
+
+    public static Pen RoundPen(Brush brush, double width) => Frozen(new Pen(brush, width) { LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round });
+
+    /// <summary>A rounded box with its own radius for each corner, clockwise from the top left.</summary>
+    public static Geometry Box(Rect r, double tl, double tr, double br, double bl)
+    {
+        var g = new StreamGeometry();
+        using (var c = g.Open())
+        {
+            void Arc(double x, double y, double radius) => c.ArcTo(new Point(x, y), new Size(radius, radius), 0, false, SweepDirection.Clockwise, true, false);
+            c.BeginFigure(new Point(r.Left + tl, r.Top), true, true);
+            c.LineTo(new Point(r.Right - tr, r.Top), true, false); Arc(r.Right, r.Top + tr, tr);
+            c.LineTo(new Point(r.Right, r.Bottom - br), true, false); Arc(r.Right - br, r.Bottom, br);
+            c.LineTo(new Point(r.Left + bl, r.Bottom), true, false); Arc(r.Left, r.Bottom - bl, bl);
+            c.LineTo(new Point(r.Left, r.Top + tl), true, false); Arc(r.Left + tl, r.Top, tl);
+        }
+        return Frozen(g);
+    }
+}
