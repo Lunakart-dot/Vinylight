@@ -80,4 +80,4 @@ Vinylight is free software under the [GNU GPL v3](LICENSE): anyone can use, chan
 
 Vinylight is not affiliated with or endorsed by Spotify, LRCLIB or the AMLL project. Lyrics belong to their owners and are not included in this repository.
 
-Made by [@aniketz_2310](https://instagram.com/aniketz_2310)
+Made by @<span></span>aniketz_2310
