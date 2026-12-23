@@ -11,7 +11,7 @@
 
 Play a song in Spotify and its lyrics light up word by word on your desktop or in full screen, while the edges of your screen glow in the album's colours and pulse to the beat. It is free, with no account, no ads and no tracking.
 
-![Lyrics, live background and song controls on the desktop](docs/desktop.png)
+![Lyrics, live background and the music widget on the desktop](docs/desktop.png)
 
 ## What it does
 
@@ -43,6 +43,8 @@ You need a 64-bit PC with Windows 10 (1809 or later) or Windows 11. To remove th
 **Background:** fills the whole desktop behind your icons and apps: the blurred cover, preset colours, your own hex code, a picture from your PC, or your normal wallpaper. Your real wallpaper is never changed. **Neon colours** colour the edge glow and the coloured text. They follow the album cover unless you pick a preset or your own hex codes.
 
 **Song controls:** a small card with the cover, shuffle, previous, play, next, repeat and a timeline you can drag. It slides in when the song changes. Click the icon next to the clock to open it at any time, or double-click the icon for the app window.
+
+<img src="docs/widget.png" alt="The music widget, slightly turned, with cover and play buttons" width="360">
 
 **Music widget:** a small square player with the album cover that stays on the desktop, behind your other apps. Drag it anywhere and double-click it to open the app window. Right-click it to straighten or close it, or to show the round button that turns it. You choose its size, colour, opacity and blur in the app window.
 
