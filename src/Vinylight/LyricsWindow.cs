@@ -9,10 +9,7 @@ namespace Vinylight;
 /// <summary>A see-through window that lets every click pass to what is behind it. It sits behind other apps unless the user wants it on top.</summary>
 public sealed class LyricsWindow : Window
 {
-    private readonly DesktopProbe _desktop = new();
     private nint _handle;
-    private bool _onTop, _raised;
-    private double _desktopSince = double.MaxValue;
     public LyricsView View { get; }
 
     public LyricsWindow(Scene scene)
@@ -62,36 +59,36 @@ public sealed class LyricsWindow : Window
             _ => area.Top + (area.Height - h) / 2,
         };
         Native.SetWindowPos(_handle, 0, x, y, w, h, Native.SwpNoActivate | Native.SwpNoZOrder);
-        _onTop = s.LyricsOnTop;
-        KeepInPlace(force: true);
         // Read after the move, because the move can change which screen's scaling applies.
         double scale = VisualTreeHelper.GetDpi(this).DpiScaleY;
         // In front of other apps, anything can be behind the text, so it stays white with a shadow.
         View.Configure(s, font / scale, false, !s.LyricsOnTop && Scene.IsLight(s.Background));
     }
 
-    /// <summary>Puts the lyrics in front of or behind the other windows. Without force, only when that has changed.</summary>
-    public void KeepInPlace(bool force)
-    {
-        // "Show desktop" lifts the wallpaper above everything, so the lyrics have to rise with it.
-        // Clicking around can lift it for a moment too, so it only counts when it lasts.
-        _desktopSince = _desktop.IsShown() ? Math.Min(_desktopSince, Now.Seconds) : double.MaxValue;
-        bool raise = _onTop || Now.Seconds - _desktopSince > 0.6;
-        if (raise == _raised && !force) return;
-        _raised = raise;
-        Native.SetWindowPos(_handle, raise ? Native.HwndTopmost : Native.HwndBottom, 0, 0, 0, 0, Native.SwpNoMove | Native.SwpNoSize | Native.SwpNoActivate | Native.SwpNoOwnerZOrder);
-    }
+    public void Place(bool front) => Native.Place(_handle, front);
 }
 
-/// <summary>Tells whether the user has pressed "Show desktop". A hidden window at the very back is behind the wallpaper only then.</summary>
+/// <summary>Tells whether the user has pressed "Show desktop", which lifts the wallpaper above everything. A hidden window at the very back is behind the wallpaper only then.</summary>
 internal sealed class DesktopProbe
 {
     private const string Title = "Vinylight.DesktopProbe";
     private readonly System.Windows.Forms.NativeWindow _probe = new();
+    private double _since = double.MaxValue;
+    public bool Shown { get; private set; }
 
     public DesktopProbe() => _probe.CreateHandle(new() { Caption = Title, ExStyle = Native.WsExToolWindow | Native.WsExNoActivate });
 
-    public bool IsShown()
+    /// <summary>Returns true when the answer has changed.</summary>
+    public bool Update()
+    {
+        // Switching apps can lift the wallpaper for a moment too, so it only counts when it lasts.
+        _since = IsLifted() ? Math.Min(_since, Now.Seconds) : double.MaxValue;
+        bool before = Shown;
+        Shown = Now.Seconds - _since > 0.6;
+        return Shown != before;
+    }
+
+    private bool IsLifted()
     {
         Native.SetWindowPos(_probe.Handle, Native.HwndBottom, 0, 0, 0, 0, Native.SwpNoMove | Native.SwpNoSize | Native.SwpNoActivate);
         nint desktop = DesktopWindow();

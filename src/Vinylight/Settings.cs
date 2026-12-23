@@ -31,6 +31,20 @@ public sealed class Settings
     public bool Flyout { get; set; } = true;
     public Anchor FlyoutAnchor { get; set; } = Anchor.BottomLeft;
     public double FlyoutSeconds { get; set; } = 4;
+    /// <summary>The small music player on the desktop.</summary>
+    public bool Widget { get; set; } = true;
+    /// <summary>A hex colour, or Album for the colour of the cover.</summary>
+    public string WidgetColour { get; set; } = "#2A2A30";
+    /// <summary>0 to 1. How much of the desktop its colour hides.</summary>
+    public double WidgetOpacity { get; set; } = 0.75;
+    /// <summary>How soft the desktop looks through it. 0 is clear glass.</summary>
+    public double WidgetBlur { get; set; } = 20;
+    public double WidgetScale { get; set; } = 1;
+    /// <summary>Clockwise, in degrees from -180 to 180.</summary>
+    public double WidgetAngle { get; set; }
+    /// <summary>Where it is, as a share of the free room on the screen.</summary>
+    public double WidgetX { get; set; } = 0.97;
+    public double WidgetY { get; set; } = 0.05;
     /// <summary>One or two hex colours for the edge glow and neon text, or empty to follow the album cover.</summary>
     public string NeonColours { get; set; } = "";
     /// <summary>1 is the normal text size.</summary>

@@ -4,7 +4,7 @@ using System.Windows.Media;
 
 namespace Vinylight;
 
-/// <summary>The cover, the song's name, the buttons and the timeline. The flyout and the app window both use it.</summary>
+/// <summary>The cover, the song's name, the buttons and the timeline. The flyout, the app window and the desktop widget use it.</summary>
 internal sealed class SongPanel : Grid
 {
     private readonly Scene _scene;
@@ -15,9 +15,11 @@ internal sealed class SongPanel : Grid
     private readonly SeekBar _seek = new() { Margin = new Thickness(8, 0, 8, 0) };
     private double _soughtUntil;
     private object? _art;
+    private Color? _ink;
 
     /// <param name="scale">1 for the flyout.</param>
-    public SongPanel(Scene scene, Func<IPlayer> player, double scale)
+    /// <param name="square">Stacks everything in a small square, for the widget.</param>
+    public SongPanel(Scene scene, Func<IPlayer> player, double scale, bool square = false)
     {
         (_scene, _player) = (scene, player);
         _title = Ui.Text("", 15 * scale, strong: true);
@@ -27,7 +29,7 @@ internal sealed class SongPanel : Grid
         double button = 32 * scale;
         _shuffle = new(Icons.Shuffle, button, "Shuffle", () => Send(PlayerCommand.Shuffle));
         _previous = new(Icons.Previous, button, "Previous song", () => Send(PlayerCommand.Previous));
-        _play = new(Icons.Play, button * 1.12, "Play or pause", () => Send(PlayerCommand.PlayPause), filled: true) { Margin = new Thickness(6 * scale, 0, 6 * scale, 0) };
+        _play = new(Icons.Play, button * (square ? 1.5 : 1.12), "Play or pause", () => Send(PlayerCommand.PlayPause), filled: !square) { Margin = new Thickness(6 * scale, 0, 6 * scale, 0) };
         _next = new(Icons.Next, button, "Next song", () => Send(PlayerCommand.Next));
         _repeat = new(Icons.Repeat, button, "Repeat", () => Send(PlayerCommand.Repeat));
         _seek.Sought += async share =>
@@ -37,6 +39,7 @@ internal sealed class SongPanel : Grid
             await Try(() => _player().SeekAsync(share * _player().Clock.Duration));
         };
 
+        if (square) { Square(scale); return; }
         _cover.Width = _cover.Height = 88 * scale;
         _cover.CornerRadius = new CornerRadius(10 * scale);
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(-6 * scale, 6 * scale, 0, 0), Children = { _shuffle, _previous, _play, _next, _repeat } };
@@ -52,6 +55,47 @@ internal sealed class SongPanel : Grid
         Children.Add(_cover.At(0, 0));
         Children.Add(words.At(0, 1));
         Children.Add(timeline.At(1, 0, columns: 2));
+    }
+
+    private void Square(double scale)
+    {
+        _title.FontSize = 13 * scale;
+        _artist.FontSize = 11 * scale;
+        _cover.Width = _cover.Height = 42 * scale;
+        _cover.CornerRadius = new CornerRadius(8 * scale);
+        _cover.HorizontalAlignment = HorizontalAlignment.Left;
+        foreach (var b in new[] { _shuffle, _previous, _play, _next, _repeat }) b.ToolTip = null;
+        _previous.Icon = Icons.Back;
+        _next.Icon = Icons.Forward;
+        _seek.Margin = new Thickness(5 * scale, 0, 5 * scale, 0);
+        var words = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(50 * scale, 0, 0, 0), Children = { _title, _artist } };
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Children = { _previous, _play, _next } };
+        var bottom = new DockPanel();
+        DockPanel.SetDock(_repeat, Dock.Right);
+        foreach (UIElement e in new UIElement[] { _shuffle, _repeat, _seek }) bottom.Children.Add(e);
+        RowDefinitions.Add(new() { Height = GridLength.Auto });
+        RowDefinitions.Add(new());
+        RowDefinitions.Add(new() { Height = GridLength.Auto });
+        Children.Add(_cover.At(0, 0));
+        Children.Add(words.At(0, 0));
+        Children.Add(buttons.At(1, 0));
+        Children.Add(bottom.At(2, 0));
+    }
+
+    /// <summary>Text and icons in one colour, for backgrounds that are not dark.</summary>
+    public void SetInk(Color ink)
+    {
+        if (ink == _ink) return;
+        _ink = ink;
+        bool dark = Draw.Luminance(ink) < 0.5;
+        _title.Foreground = Draw.Solid(ink);
+        _artist.Foreground = Draw.Solid(Draw.Fade(ink, 0.7));
+        _seek.Track = Draw.Fade(ink, 0.24);
+        foreach (var b in new[] { _shuffle, _previous, _play, _next, _repeat })
+        {
+            b.Ink = Draw.Solid(ink);
+            if (dark) b.Highlight = Draw.Solid(Color.FromRgb(214, 32, 110)); else b.Highlight = Ui.Accent;
+        }
     }
 
     private async void Send(PlayerCommand command)
@@ -89,7 +133,7 @@ internal sealed class SongPanel : Grid
         _repeat.On = state.Repeat is RepeatMode.All or RepeatMode.One;
         _repeat.Badge = state.Repeat == RepeatMode.One ? "1" : "";
         _seek.CanSeek = song && state.CanSeek && clock.Duration > 0;
-        _seek.Colour = Draw.Mix(_scene.A, Colors.White, 0.25);
+        _seek.Colour = _ink ?? Draw.Mix(_scene.A, Colors.White, 0.25);
 
         double position = song ? clock.PositionAt(Now.Seconds) : 0, length = song ? clock.Duration : 0;
         if (Now.Seconds > _soughtUntil) _seek.Value = length > 0 ? position / length : 0;

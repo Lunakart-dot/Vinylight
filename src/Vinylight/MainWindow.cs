@@ -44,6 +44,11 @@ public sealed class MainWindow : Window
         ("Lavender and rose", "#B79CFF,#FF9CCB"), ("Red", "#FF2E4D"), ("Gold", "#FFC247"), ("Lime", "#A6FF3D"), ("White", "#FFFFFF"),
     ];
 
+    private static readonly (string Name, string Value)[] Widgets =
+    [
+        ("Dark grey", "#2A2A30"), ("Black", "#000000"), ("White", "#FFFFFF"), ("Pink", "#F7C6DA"), ("Rose", "#E88FB4"), ("Lavender", "#CDBFF2"), ("Sky", "#BFDDF5"), ("Mint", "#C4EBD9"), ("Cream", "#F6EBD9"),
+    ];
+
     private readonly AppActions _app;
     private readonly Settings _settings;
     private readonly SongPanel _song;
@@ -51,7 +56,7 @@ public sealed class MainWindow : Window
     private readonly ScrollViewer _page = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false, Padding = new Thickness(30, 24, 30, 24) };
     private readonly ListBox _menu = new() { BorderThickness = new Thickness(0), Background = Brushes.Transparent, Margin = new Thickness(10, 6, 10, 10) };
     private readonly (string Name, Geometry Icon, Func<UIElement[]> Make)[] _pages;
-    private bool _own, _quitting;
+    private bool _own;
 
     public MainWindow(Scene scene, AppActions app)
     {
@@ -77,7 +82,7 @@ public sealed class MainWindow : Window
         _pages =
         [
             ("Now playing", Icons.Note, NowPlaying), ("Lyrics", Icons.Text, Lyrics), ("Background", Icons.Picture, BackgroundPage),
-            ("Edge glow", Icons.Glow, Glow), ("Song controls", Icons.Buttons, SongControls), ("General", Icons.Settings, General),
+            ("Edge glow", Icons.Glow, Glow), ("Song controls", Icons.Buttons, SongControls), ("Music widget", Icons.Widget, Widget), ("General", Icons.Settings, General),
         ];
         foreach (var (name, icon, _) in _pages)
         {
@@ -100,8 +105,6 @@ public sealed class MainWindow : Window
         grid.Children.Add(_page.At(0, 1));
         Content = grid;
         _menu.SelectedIndex = 0;
-        // Closing the window leaves the lyrics running. "Quit" really ends the app.
-        Closing += (_, e) => { if (!_quitting) { e.Cancel = true; Hide(); } };
     }
 
     public void Open()
@@ -111,8 +114,6 @@ public sealed class MainWindow : Window
         if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
         Activate();
     }
-
-    public void CloseForGood() { _quitting = true; Close(); }
 
     /// <summary>Brings the song and its timeline up to date.</summary>
     public void Refresh()
@@ -210,6 +211,27 @@ public sealed class MainWindow : Window
         Row("Stays for", "It waits while your mouse is on it.", Slide("Stays for", 2, 10, 1, _settings.FlyoutSeconds, v => $"{v:0} seconds", v => _settings.FlyoutSeconds = v)),
         Row("Try it", _app.FlyoutKey is { } k ? $"Shortcut: Ctrl+Alt+{k}" : "", Click("Show now", _app.OpenFlyout)),
     ];
+
+    private UIElement[] Widget()
+    {
+        bool album = _settings.WidgetColour == "Album", known = HexColour.TryParse(_settings.WidgetColour, out var c);
+        bool own = known && Widgets.All(w => w.Value != _settings.WidgetColour);
+        void Set(string value) { Apply(() => _settings.WidgetColour = value); ShowPage(); }
+        var colours = new WrapPanel { Margin = new Thickness(0, 12, 0, 0) };
+        foreach (var (name, value) in Widgets) colours.Children.Add(new Swatch(name, Solid(value), _settings.WidgetColour == value, () => Set(value)));
+        return
+        [
+            Note("A small player on your desktop, behind your other apps. Drag it anywhere, and double-click it to open this window. Right-click it to turn or close it."),
+            Row("Show the music widget", "Vinylight keeps running without it.", new Switch("Show the music widget", _settings.Widget, v => Apply(() => _settings.Widget = v))),
+            Row("Opacity", "", Slide("Opacity", 0, 1, 0.05, _settings.WidgetOpacity, v => $"{v * 100:0}%", v => _settings.WidgetOpacity = v)),
+            Row("Blur", "Softens the desktop behind it. You see it best at a low opacity.", Slide("Blur", 0, 50, 2, _settings.WidgetBlur, v => v == 0 ? "Off" : $"{v:0}", v => _settings.WidgetBlur = v)),
+            Row("Size", "", Slide("Size", 0.8, 1.8, 0.05, _settings.WidgetScale, v => $"{v * 100:0}%", v => _settings.WidgetScale = v)),
+            Row("Rotation", "", Slide("Rotation", -180, 180, 5, _settings.WidgetAngle, v => $"{v:0}°", v => _settings.WidgetAngle = v)),
+            Choice("Colour from the album cover", "It changes with each song.", album, () => Set("Album")),
+            Card(new StackPanel { Children = { Ui.Text("Colours", 14), colours } }),
+            Row("Your own colour", "A hex code such as #F7C6DA", Hex(own ? HexColour.Format(c) : "", own, Set)),
+        ];
+    }
 
     private UIElement[] General()
     {

@@ -32,6 +32,7 @@ public sealed class TrayMenu : IDisposable
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(Item("Full screen", _app.StageKey, _app.IsStage(), _app.ToggleStage));
         menu.Items.Add(Item("Show lyrics", 'L', s.ShowLyrics, () => { s.ShowLyrics = !s.ShowLyrics; _app.Changed(); }));
+        menu.Items.Add(Item("Music widget", null, s.Widget, () => { s.Widget = !s.Widget; _app.Changed(); }));
         var styles = new ToolStripMenuItem("Style");
         foreach (var style in Enum.GetValues<LyricStyle>()) styles.DropDownItems.Add(Item(style.ToString(), null, s.Style == style, () => { s.Style = style; _app.Changed(); }));
         menu.Items.Add(styles);

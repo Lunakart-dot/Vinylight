@@ -21,7 +21,10 @@ public sealed class App : Application
     private readonly LyricsWindow _window;
     private readonly StageWindow _stage;
     private readonly FlyoutWindow _flyout;
-    private readonly MainWindow _main;
+    private readonly WidgetWindow _widget;
+    private readonly DesktopProbe _desktop = new();
+    // Made when it is opened and dropped when it is closed, because it takes far more memory than the rest.
+    private MainWindow? _main;
     private readonly Wallpaper _wallpaper;
     private readonly AppActions _app;
     private readonly EventWaitHandle _openSignal = new(false, EventResetMode.AutoReset, OpenSignal);
@@ -65,7 +68,7 @@ public sealed class App : Application
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
         DispatcherUnhandledException += (_, e) => { Log.Write(e.Exception); e.Handled = true; };
         var http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
-        http.DefaultRequestHeaders.UserAgent.ParseAdd("Vinylight/0.4");
+        http.DefaultRequestHeaders.UserAgent.ParseAdd("Vinylight/0.5");
         string cache = Path.Combine(Settings.DataFolder, "cache");
         _lyrics = new LyricsService([new LrclibProvider(http), new AmllProvider(http, cache)], cache);
         _player = demo ? new DemoPlayer() : new SpotifyPlayer();
@@ -73,16 +76,19 @@ public sealed class App : Application
         {
             Settings = _settings, Player = () => _player, Changed = SettingsChanged, IsStage = () => _stageOpen, ToggleStage = ToggleStage,
             ToggleDemo = () => UsePlayer(_player is DemoPlayer ? new SpotifyPlayer() : new DemoPlayer()),
-            OpenFlyout = () => OpenFlyout(Math.Max(_settings.FlyoutSeconds, 4)), OpenWindow = () => _main!.Open(), Quit = Quit,
+            OpenFlyout = () => OpenFlyout(Math.Max(_settings.FlyoutSeconds, 4)), OpenWindow = OpenWindow, Quit = Shutdown,
         };
         _flyout = new FlyoutWindow(_scene, _app.Player);
         _wallpaper = new Wallpaper(_scene);
-        _main = new MainWindow(_scene, _app);
+        _widget = new WidgetWindow(_scene, _app);
     }
 
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        // With these lines the log shows whether the app was closed or stopped by something else.
+        Log.Write($"Started {GetType().Assembly.GetName().Version?.ToString(3)}.");
+        SessionEnding += (_, _) => Log.Write("Windows is signing out or shutting down.");
         using var iconStream = GetResourceStream(new Uri("pack://application:,,,/app.ico")).Stream;
         _tray = new TrayMenu(_app, new System.Drawing.Icon(iconStream));
         UsePlayer(_player);
@@ -90,13 +96,13 @@ public sealed class App : Application
         _stage.StylePicked += n => { if (Enum.IsDefined((LyricStyle)n)) { _settings.Style = (LyricStyle)n; _settings.Mix = false; SettingsChanged(); } };
         ApplySettings();
         if (_stageOpen) _stage.Show();
-        else if (!_quiet) _main.Open();
+        else if (!_quiet) OpenWindow();
         RegisterHotkeys();
         Microsoft.Win32.SystemEvents.DisplaySettingsChanged += OnDisplayChanged;
 
-        _poll.Tick += async (_, _) => { _window.KeepInPlace(force: false); await PollAsync(); ShowSong(); };
+        _poll.Tick += async (_, _) => { if (_desktop.Update()) PlaceOnDesktop(); await PollAsync(); ShowSong(); };
         _poll.Start();
-        ThreadPool.RegisterWaitForSingleObject(_openSignal, (_, _) => Dispatcher.BeginInvoke(_main.Open), null, Timeout.Infinite, executeOnlyOnce: false);
+        ThreadPool.RegisterWaitForSingleObject(_openSignal, (_, _) => Dispatcher.BeginInvoke(OpenWindow), null, Timeout.Infinite, executeOnlyOnce: false);
         _upkeep.Tick += (_, _) => Upkeep();
         _upkeep.Start();
         _frames.Tick += (_, _) => Frame();
@@ -119,10 +125,22 @@ public sealed class App : Application
         _player.TitleChanged += OnTitle;
     }
 
-    private void Quit()
+    private void OpenWindow()
     {
-        _main.CloseForGood();
-        Shutdown();
+        if (_main is null)
+        {
+            _main = new MainWindow(_scene, _app);
+            _main.Closed += (_, _) => { _main = null; Dispatcher.BeginInvoke(() => GC.Collect(), DispatcherPriority.ApplicationIdle); };
+        }
+        _main.Open();
+    }
+
+    /// <summary>Behind the other apps, or in front when the user looks at the desktop. The one placed last at the back ends up furthest back.</summary>
+    private void PlaceOnDesktop()
+    {
+        _widget.Place(_desktop.Shown);
+        _window.Place(_desktop.Shown || _settings.LyricsOnTop);
+        _wallpaper.KeepBehind();
     }
 
     private void OpenFlyout(double seconds)
@@ -138,12 +156,13 @@ public sealed class App : Application
         if (playing != _wasPlaying) PopFlyout();
         _wasPlaying = playing;
         _flyout.Refresh();
-        _main.Refresh();
+        _widget.Refresh();
+        _main?.Refresh();
     }
 
     private void PopFlyout()
     {
-        if (_settings.Flyout && _player.HasTrack && !_stageOpen && !_main.IsActive) OpenFlyout(_settings.FlyoutSeconds);
+        if (_settings.Flyout && _player.HasTrack && !_stageOpen && _main is not { IsActive: true }) OpenFlyout(_settings.FlyoutSeconds);
     }
 
     private LyricsView ActiveView => _stageOpen ? _stage.View : _window.View;
@@ -174,7 +193,7 @@ public sealed class App : Application
         _stageOpen = !_stageOpen;
         if (_stageOpen) { ApplySettings(); _stage.Show(); _stage.Activate(); }
         else _stage.Hide();
-        _main.Sync();
+        _main?.Sync();
     }
 
     private void OnColours((Rgb, Rgb) c)
@@ -252,7 +271,7 @@ public sealed class App : Application
         double time = _player.Clock.PositionAt(now) + _settings.OffsetMs / 1000.0;
         double length = _player.Clock.Duration;
         bool draw = _window.View.Advance(time, length, !_stageOpen && _settings.ShowLyrics && recent, active, dt);
-        if (draw && !_window.IsVisible) { _window.Show(); _window.KeepInPlace(force: true); }
+        if (draw && !_window.IsVisible) { _window.Show(); PlaceOnDesktop(); }
         else if (!draw && _window.IsVisible) _window.Hide();
         if (_stageOpen) _stage.View.Advance(time, length, _player.HasTrack, active, dt);
 
@@ -273,10 +292,10 @@ public sealed class App : Application
         _wallpaper.Refresh();
         // The lyrics go last so that they end up above the glow when they are on top.
         _glow.KeepOnTop();
-        _window.KeepInPlace(force: true);
+        PlaceOnDesktop();
     }
 
-    private void SettingsChanged() { _settings.Save(); ApplySettings(); _main.Sync(); }
+    private void SettingsChanged() { _settings.Save(); ApplySettings(); _main?.Sync(); }
 
     private void ApplySettings()
     {
@@ -285,6 +304,8 @@ public sealed class App : Application
         _wallpaper.Configure(_settings.Background, screen.Bounds);
         _window.Configure(_settings, screen.WorkingArea);
         _flyout.Configure(_settings, screen.WorkingArea);
+        _widget.Configure(_settings, screen);
+        PlaceOnDesktop();
         _stage.Configure(_settings, screen.Bounds);
         ApplyColours();
         if (_settings.Glow != GlowMode.Off) _glowBeforeOff = _settings.Glow;
@@ -331,6 +352,7 @@ public sealed class App : Application
         _beat.Dispose();
         _glow.Dispose();
         _wallpaper.Dispose();
+        Log.Write("Closed.");
         base.OnExit(e);
     }
 }

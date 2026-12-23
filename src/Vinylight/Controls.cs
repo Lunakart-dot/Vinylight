@@ -14,6 +14,8 @@ internal static class Icons
         Pause = Shape("M4,2.5 H6.8 V13.5 H4 Z M9.2,2.5 H12 V13.5 H9.2 Z"),
         Previous = Shape("M3,3 H4.6 V13 H3 Z M13,3 V13 L5.6,8 Z"),
         Next = Shape("M11.4,3 H13 V13 H11.4 Z M3,3 L10.4,8 L3,13 Z"),
+        Back = Shape("M8,2.8 V13.2 L0.6,8 Z M15.4,2.8 V13.2 L8,8 Z"),
+        Forward = Shape("M8,2.8 V13.2 L15.4,8 Z M0.6,2.8 V13.2 L8,8 Z"),
         Shuffle = Lines("M2,4.5 H4.5 L10,11.5 H13.5 M2,11.5 H4.5 L6.1,9.5 M8.4,6.5 L10,4.5 H13.5 M11.7,2.7 L13.5,4.5 L11.7,6.3 M11.7,9.7 L13.5,11.5 L11.7,13.3"),
         Repeat = Lines("M2.5,7.5 V6.5 A2,2 0 0 1 4.5,4.5 H13 M11.2,2.7 L13,4.5 L11.2,6.3 M13.5,8.5 V9.5 A2,2 0 0 1 11.5,11.5 H3 M4.8,9.7 L3,11.5 L4.8,13.3"),
         Note = Shape("M6,2.5 L13,1.2 V11 A2.1,1.8 0 1 1 11.6,9.3 V4.6 L7.4,5.4 V12.8 A2.1,1.8 0 1 1 6,11.1 Z"),
@@ -21,6 +23,8 @@ internal static class Icons
         Picture = Lines("M2,3 H14 V13 H2 Z M2.5,11.5 L6,8 L8.5,10.5 L10.5,8.8 L13.5,11.6"),
         Glow = Lines("M8,5.2 A2.8,2.8 0 1 1 7.99,5.2 M8,1.2 V2.6 M8,13.4 V14.8 M1.2,8 H2.6 M13.4,8 H14.8 M3.2,3.2 L4.2,4.2 M11.8,11.8 L12.8,12.8 M12.8,3.2 L11.8,4.2 M3.2,12.8 L4.2,11.8"),
         Buttons = Lines("M1.8,4 H14.2 V12 H1.8 Z M4,9.5 H12 M4,6.8 H8"),
+        Widget = Lines("M4.5,2 H11.5 A2.5,2.5 0 0 1 14,4.5 V11.5 A2.5,2.5 0 0 1 11.5,14 H4.5 A2.5,2.5 0 0 1 2,11.5 V4.5 A2.5,2.5 0 0 1 4.5,2 Z M6.6,5.6 L10.6,8 L6.6,10.4 Z"),
+        Turn = Lines("M12.6,5.2 A5.4,5.4 0 1 0 13.4,8 M13,2.2 V5.4 H9.8"),
         Settings = Lines("M2,5 H9 M12.6,5 H14 M10.8,3.2 A1.8,1.8 0 1 1 10.79,3.2 M2,11 H3.4 M7,11 H14 M5.2,9.2 A1.8,1.8 0 1 1 5.19,9.2");
 
     private static Geometry Shape(string path) => Draw.Frozen(Geometry.Parse(path));
@@ -52,6 +56,7 @@ internal sealed class IconButton : Button
         FocusVisualStyle = null;
         Cursor = Cursors.Hand;
         ToolTip = name;
+        VerticalAlignment = VerticalAlignment.Center;
         System.Windows.Automation.AutomationProperties.SetName(this, name);
         Click += (_, _) => click();
         IsEnabledChanged += (_, _) => InvalidateVisual();
@@ -60,6 +65,9 @@ internal sealed class IconButton : Button
     public Geometry Icon { get => _icon; set { if (_icon != value) { _icon = value; InvalidateVisual(); } } }
     /// <summary>For shuffle and repeat: whether it is switched on.</summary>
     public bool On { get => _on; set { if (_on != value) { _on = value; InvalidateVisual(); } } }
+    public Brush Ink { get; set { field = value; InvalidateVisual(); } } = Brushes.White;
+    /// <summary>The colour of an icon that is switched on.</summary>
+    public Brush Highlight { get; set { field = value; InvalidateVisual(); } } = Ui.Accent;
     /// <summary>Marks "repeat one song".</summary>
     public string Badge { get; set { if (field != value) { field = value; InvalidateVisual(); } } } = "";
 
@@ -73,17 +81,17 @@ internal sealed class IconButton : Button
     {
         double alpha = IsEnabled ? 1 : 0.3, r = _size / 2;
         var centre = new Point(r, r);
-        Color back = _filled ? Draw.Fade(Colors.White, IsMouseOver ? 1 : 0.92) : Draw.Fade(Colors.White, IsMouseOver && IsEnabled ? 0.14 : 0);
+        Color back = _filled ? Draw.Fade(Colors.White, IsMouseOver ? 1 : 0.92) : Draw.Fade(((SolidColorBrush)Ink).Color, IsMouseOver && IsEnabled ? 0.14 : 0);
         dc.PushOpacity(alpha);
         dc.DrawEllipse(Draw.Solid(back), IsKeyboardFocused && Ui.UsingKeys ? new Pen(Ui.Accent, 2) : null, centre, r, r);
         double icon = _size * (_filled ? 0.46 : 0.5), k = icon / 16;
         dc.PushTransform(new MatrixTransform(k, 0, 0, k, r - icon / 2, r - icon / 2));
-        dc.DrawGeometry(_filled ? Brushes.Black : _on ? Ui.Accent : Brushes.White, null, _icon);
+        dc.DrawGeometry(_filled ? Brushes.Black : _on ? Highlight : Ink, null, _icon);
         dc.Pop();
         if (Badge.Length > 0)
         {
             var text = TextLayout.Format(Badge, Face.Bold, _size * 0.24, 1);
-            text.SetForegroundBrush(Ui.Accent);
+            text.SetForegroundBrush(Highlight);
             dc.DrawText(text, new Point(r - text.Width / 2, r - text.Height / 2));
         }
         dc.Pop();
@@ -151,6 +159,7 @@ internal sealed class SeekBar : FrameworkElement
     /// <summary>Raised with a share of the song from 0 to 1.</summary>
     public event Action<double>? Sought;
     public bool CanSeek { get; set { field = value; Cursor = value ? Cursors.Hand : null; } }
+    public Color Track { get; set { if (field != value) { field = value; InvalidateVisual(); } } } = Color.FromArgb(60, 255, 255, 255);
     public Color Colour { get; set { if (field != value) { field = value; InvalidateVisual(); } } } = Colors.White;
 
     public double Value
@@ -194,9 +203,9 @@ internal sealed class SeekBar : FrameworkElement
         bool active = CanSeek && (IsMouseOver || _dragging);
         double half = active ? 3 : 2;
         dc.DrawRectangle(Brushes.Transparent, null, new Rect(0, 0, w, ActualHeight));
-        dc.DrawRoundedRectangle(Draw.Solid(Color.FromArgb(60, 255, 255, 255)), null, new Rect(0, y - half, w, 2 * half), half, half);
+        dc.DrawRoundedRectangle(Draw.Solid(Track), null, new Rect(0, y - half, w, 2 * half), half, half);
         dc.DrawRoundedRectangle(Draw.Solid(Colour), null, new Rect(0, y - half, Math.Max(2 * half, x), 2 * half), half, half);
-        if (active) dc.DrawEllipse(Brushes.White, null, new Point(x, y), 6, 6);
+        if (active) dc.DrawEllipse(Draw.Solid(Colour), null, new Point(x, y), 6, 6);
     }
 }
 

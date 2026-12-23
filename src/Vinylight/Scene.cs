@@ -81,6 +81,20 @@ public sealed class Scene
         return brush;
     }
 
+    /// <summary>What is on the desktop right now: the app's own background, or the wallpaper from Windows.</summary>
+    public Brush Desktop(string setting)
+    {
+        if (Background(setting, fullScreen: false) is { } own) return own;
+        try
+        {
+            var path = new char[1024];
+            if (Native.SystemParametersInfo(Native.SpiGetDeskWallpaper, (uint)path.Length, path, 0) && new string(path).TrimEnd('\0') is { Length: > 0 } file)
+                return Draw.Frozen(new ImageBrush(ReadPicture(file, 800)) { Stretch = Stretch.UniformToFill });
+        }
+        catch (Exception e) when (e is IOException or NotSupportedException or UnauthorizedAccessException) { Log.Write($"Could not read the wallpaper: {e.Message}"); }
+        return Draw.Solid(SystemColors.DesktopColor);
+    }
+
     private static ImageBrush? Picture()
     {
         try
@@ -100,13 +114,13 @@ public sealed class Scene
     }
 
     /// <summary>Opens any picture Windows can read. Large ones are shrunk to save memory. Throws when it isn't a picture.</summary>
-    public static BitmapSource ReadPicture(string path)
+    public static BitmapSource ReadPicture(string path, int width = 1600)
     {
         using var file = File.OpenRead(path);
         var image = new BitmapImage();
         image.BeginInit();
         image.CacheOption = BitmapCacheOption.OnLoad;
-        image.DecodePixelWidth = 1600;
+        image.DecodePixelWidth = width;
         image.StreamSource = file;
         image.EndInit();
         return Draw.Frozen(image);

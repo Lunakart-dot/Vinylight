@@ -11,6 +11,7 @@ namespace Vinylight;
 public sealed class Wallpaper(Scene scene) : IDisposable
 {
     private HwndSource? _source;
+    private bool _loose;
     private object? _shown;
     private string _setting = "";
     private System.Drawing.Rectangle _screen;
@@ -57,9 +58,13 @@ public sealed class Wallpaper(Scene scene) : IDisposable
             ExtendedWindowStyle = Native.WsExToolWindow | Native.WsExNoActivate,
             PositionX = x, PositionY = y, Width = _screen.Width, Height = _screen.Height,
         }) { RootVisual = new Grid { Background = Brushes.Black } };
-        if (host == 0) Native.SetWindowPos(source.Handle, Native.HwndBottom, 0, 0, 0, 0, Native.SwpNoMove | Native.SwpNoSize | Native.SwpNoActivate);
+        _loose = host == 0;
+        if (_loose) Native.Place(source.Handle, front: false);
         return source;
     }
+
+    /// <summary>Without the desktop layer the background is a window of its own, which has to stay behind the lyrics and the widget.</summary>
+    public void KeepBehind() { if (_loose && _source is { IsDisposed: false }) Native.Place(_source.Handle, front: false); }
 
     /// <summary>The window between the wallpaper and the icons. Windows makes it when asked with this message.</summary>
     private static nint DesktopLayer()
