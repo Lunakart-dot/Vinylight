@@ -22,6 +22,7 @@ public sealed class App : Application
     private readonly StageWindow _stage;
     private readonly FlyoutWindow _flyout;
     private readonly WidgetWindow _widget;
+    private PlayerWindow? _playerWindow;
     private readonly DesktopProbe _desktop = new();
     // Made when it is opened and dropped when it is closed, because it takes far more memory than the rest.
     private MainWindow? _main;
@@ -29,11 +30,12 @@ public sealed class App : Application
     private readonly AppActions _app;
     private readonly EventWaitHandle _openSignal = new(false, EventResetMode.AutoReset, OpenSignal);
     private readonly bool _quiet;
-    private bool _stageOpen, _wasPlaying;
+    private bool _stageOpen, _wasPlaying, _playerAside;
     private readonly LyricsService _lyrics;
     private readonly DispatcherTimer _poll = new(DispatcherPriority.Normal) { Interval = TimeSpan.FromMilliseconds(150) };
     // About 30 frames a second. WPF's own frame event would keep it drawing at full speed even when nothing moves.
-    private readonly DispatcherTimer _frames = new(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(30) };
+    // It waits in line with keys and clicks, which would otherwise be late when drawing takes long.
+    private readonly DispatcherTimer _frames = new(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(30) };
     private readonly DispatcherTimer _upkeep = new() { Interval = TimeSpan.FromSeconds(2) };
     private TrayMenu _tray = null!;
     private IPlayer _player;
@@ -56,19 +58,20 @@ public sealed class App : Application
         }
         AppDomain.CurrentDomain.UnhandledException += (_, e) => Log.Write(e.ExceptionObject);
         Settings.MoveOldFolder();
+        Settings.DropOldFiles();
         WinForms.Application.EnableVisualStyles();
-        new App(args.Contains("--demo"), args.Contains("--fullscreen"), args.Contains("--quiet")).Run();
+        new App(args.Contains("--demo"), args.Contains("--fullscreen"), args.Contains("--quiet") || Shell.OpenedAtSignIn).Run();
     }
 
     private App(bool demo, bool fullScreen, bool quiet)
     {
         (_stageOpen, _quiet) = (fullScreen, quiet);
         _window = new LyricsWindow(_scene);
-        _stage = new StageWindow(_scene);
+        _stage = new StageWindow(_scene, () => _player!);
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
         DispatcherUnhandledException += (_, e) => { Log.Write(e.Exception); e.Handled = true; };
         var http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
-        http.DefaultRequestHeaders.UserAgent.ParseAdd("Vinylight/0.5");
+        http.DefaultRequestHeaders.UserAgent.ParseAdd("Vinylight/0.6");
         string cache = Path.Combine(Settings.DataFolder, "cache");
         _lyrics = new LyricsService([new LrclibProvider(http), new AmllProvider(http, cache)], cache);
         _player = demo ? new DemoPlayer() : new SpotifyPlayer();
@@ -76,7 +79,7 @@ public sealed class App : Application
         {
             Settings = _settings, Player = () => _player, Changed = SettingsChanged, IsStage = () => _stageOpen, ToggleStage = ToggleStage,
             ToggleDemo = () => UsePlayer(_player is DemoPlayer ? new SpotifyPlayer() : new DemoPlayer()),
-            OpenFlyout = () => OpenFlyout(Math.Max(_settings.FlyoutSeconds, 4)), OpenWindow = OpenWindow, Quit = Shutdown,
+            OpenFlyout = () => OpenFlyout(Math.Max(_settings.FlyoutSeconds, 4)), OpenWindow = OpenWindow, OpenSettings = OpenSettings, ToggleGlow = ToggleGlow, Quit = Shutdown,
         };
         _flyout = new FlyoutWindow(_scene, _app.Player);
         _wallpaper = new Wallpaper(_scene);
@@ -93,9 +96,9 @@ public sealed class App : Application
         _tray = new TrayMenu(_app, new System.Drawing.Icon(iconStream));
         UsePlayer(_player);
         _stage.CloseRequested += () => { if (_stageOpen) ToggleStage(); };
-        _stage.StylePicked += n => { if (Enum.IsDefined((LyricStyle)n)) { _settings.Style = (LyricStyle)n; _settings.Mix = false; SettingsChanged(); } };
+        _stage.StylePicked += n => { if (n < Styles.All.Length) { _settings.Style = (LyricStyle)n; _settings.Mix = false; SettingsChanged(); } };
         ApplySettings();
-        if (_stageOpen) _stage.Show();
+        if (_stageOpen) { _stage.Show(); _stage.Activate(); }
         else if (!_quiet) OpenWindow();
         RegisterHotkeys();
         Microsoft.Win32.SystemEvents.DisplaySettingsChanged += OnDisplayChanged;
@@ -126,6 +129,18 @@ public sealed class App : Application
     }
 
     private void OpenWindow()
+    {
+        if (_playerWindow is null)
+        {
+            _playerWindow = new PlayerWindow(_scene, _app);
+            _playerWindow.Closed += (_, _) => { _playerWindow = null; Dispatcher.BeginInvoke(() => GC.Collect(), DispatcherPriority.ApplicationIdle); };
+        }
+        _playerWindow.Open();
+    }
+
+    private void ToggleGlow() { _settings.Glow = _settings.Glow == GlowMode.Off ? _glowBeforeOff : GlowMode.Off; SettingsChanged(); }
+
+    private void OpenSettings()
     {
         if (_main is null)
         {
@@ -158,11 +173,12 @@ public sealed class App : Application
         _flyout.Refresh();
         _widget.Refresh();
         _main?.Refresh();
+        _playerWindow?.Refresh();
     }
 
     private void PopFlyout()
     {
-        if (_settings.Flyout && _player.HasTrack && !_stageOpen && _main is not { IsActive: true }) OpenFlyout(_settings.FlyoutSeconds);
+        if (_settings.Flyout && _player.HasTrack && !_stageOpen && _main is not { IsActive: true } && _playerWindow is not { IsActive: true }) OpenFlyout(_settings.FlyoutSeconds);
     }
 
     private LyricsView ActiveView => _stageOpen ? _stage.View : _window.View;
@@ -191,8 +207,20 @@ public sealed class App : Application
     private void ToggleStage()
     {
         _stageOpen = !_stageOpen;
-        if (_stageOpen) { ApplySettings(); _stage.Show(); _stage.Activate(); }
-        else _stage.Hide();
+        if (_stageOpen)
+        {
+            ApplySettings();
+            _playerAside = _playerWindow is { IsVisible: true };
+            if (_playerAside) _playerWindow!.Hide();
+            _stage.Show();
+            // After the click that opened it is over, or the window with the button would come back to the front.
+            Dispatcher.BeginInvoke(() => { if (_stageOpen) _stage.Activate(); }, DispatcherPriority.Input);
+        }
+        else
+        {
+            _stage.Hide();
+            if (_playerAside) _playerWindow?.Show();
+        }
         _main?.Sync();
     }
 
@@ -206,7 +234,8 @@ public sealed class App : Application
     {
         var c = HexColour.ParsePair(_settings.NeonColours) ?? _albumColours;
         _glow.SetColours(c);
-        _scene.SetColours(c);
+        _scene.Album = System.Windows.Media.Color.FromRgb(_albumColours.Item1.R, _albumColours.Item1.G, _albumColours.Item1.B);
+        _scene.SetColours(_settings.LyricsColours == "Album" ? _albumColours : HexColour.ParsePair(_settings.LyricsColours) ?? c);
         _window.View.Refresh();
         _stage.View.Refresh();
     }
@@ -268,6 +297,7 @@ public sealed class App : Application
         if (active) _lastPlaying = now;
         bool recent = _player.HasTrack && now - _lastPlaying < HideAfterPause;
 
+        _scene.Bands = _player is DemoPlayer demo ? demo.Bands(now) : _beat.Bands;
         double time = _player.Clock.PositionAt(now) + _settings.OffsetMs / 1000.0;
         double length = _player.Clock.Duration;
         bool draw = _window.View.Advance(time, length, !_stageOpen && _settings.ShowLyrics && recent, active, dt);
@@ -278,7 +308,8 @@ public sealed class App : Application
         double pulse = _player is DemoPlayer ? Math.Exp(-(now % 0.5) * 6) : _beat.Level;
         double level = _settings.Glow switch
         {
-            GlowMode.Beat => 0.4 + 0.6 * pulse,
+            // The halo needs more light than a glow all around, or its tail would vanish between two beats.
+            GlowMode.Beat => _settings.GlowMovement == GlowMovement.Still ? 0.4 + 0.6 * pulse : 0.5 + 0.7 * pulse,
             GlowMode.Breathe => 0.65 + 0.3 * Math.Sin(now * 1.3),
             _ => 0.8,
         };
@@ -288,19 +319,20 @@ public sealed class App : Application
 
     private void Upkeep()
     {
-        _beat.Ensure(_settings.Glow == GlowMode.Beat && _player is SpotifyPlayer && _player.HasTrack && _player.Clock.Playing);
+        _beat.Ensure((_settings.Glow == GlowMode.Beat || ActiveView.WantsSound) && _player is SpotifyPlayer && _player.HasTrack && _player.Clock.Playing);
         _wallpaper.Refresh();
         // The lyrics go last so that they end up above the glow when they are on top.
         _glow.KeepOnTop();
         PlaceOnDesktop();
     }
 
-    private void SettingsChanged() { _settings.Save(); ApplySettings(); _main?.Sync(); }
+    private void SettingsChanged() { _settings.Save(); ApplySettings(); _main?.Sync(); _playerWindow?.Sync(); }
 
     private void ApplySettings()
     {
         var screen = WinForms.Screen.AllScreens.FirstOrDefault(s => s.DeviceName == _settings.Screen) ?? WinForms.Screen.PrimaryScreen!;
         _glow.SetScreen(screen.Bounds);
+        _glow.Configure(_settings);
         _wallpaper.Configure(_settings.Background, screen.Bounds);
         _window.Configure(_settings, screen.WorkingArea);
         _flyout.Configure(_settings, screen.WorkingArea);
@@ -334,7 +366,7 @@ public sealed class App : Application
         switch ((int)wParam)
         {
             case KeyLyrics: _settings.ShowLyrics = !_settings.ShowLyrics; break;
-            case KeyGlow: _settings.Glow = _settings.Glow == GlowMode.Off ? _glowBeforeOff : GlowMode.Off; break;
+            case KeyGlow: ToggleGlow(); return 0;
             case KeyStage: ToggleStage(); return 0;
             case KeyFlyout: if (_flyout.IsOpen) _flyout.CloseSoon(); else OpenFlyout(Math.Max(_settings.FlyoutSeconds, 4)); return 0;
             case KeyEarlier: _settings.OffsetMs += 100; break;

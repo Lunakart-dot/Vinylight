@@ -86,6 +86,50 @@ public sealed record TextLayout(IReadOnlyList<Piece> Pieces, Geometry Outline, S
         return Finish(pieces, new Size(width, y), font);
     }
 
+    /// <summary>Slanted capitals in mixed sizes: short words small, long ones big.</summary>
+    /// <param name="align">0 for left, 0.5 for centre, 1 for right.</param>
+    public static TextLayout Mixed(IReadOnlyList<LyricWord> words, Face face, double font, double maxWidth, double align, double dpi)
+    {
+        const double slant = 0.17;
+        var made = new List<(LyricWord Word, FormattedText Text, double Size, bool Breaks)>();
+        foreach (var (from, to) in Chunks(words))
+        {
+            int letters = words.Skip(from).Take(to - from).Sum(w => w.Text.Count(char.IsLetterOrDigit));
+            double size = font * (letters switch { <= 2 => 0.5, 3 => 0.66, 4 => 0.88, _ => 1.12 });
+            for (int i = from; i < to; i++) made.Add((words[i], Format(words[i].Text, face, size, dpi), size, i == to - 1));
+        }
+
+        var rows = new List<(int From, int To)>();
+        double width = 0, row = 0;
+        for (int i = 0, from = 0; i < made.Count; i++)
+        {
+            if (!made[i].Breaks) continue;
+            double w = made.Skip(from).Take(i + 1 - from).Sum(m => m.Text.WidthIncludingTrailingWhitespace);
+            if (rows.Count > 0 && row + w <= maxWidth) { rows[^1] = (rows[^1].From, i + 1); row += w; }
+            else { rows.Add((from, i + 1)); row = w; }
+            width = Math.Max(width, row);
+            from = i + 1;
+        }
+
+        var pieces = new List<Piece>();
+        double y = 0;
+        for (int k = 0; k < rows.Count; k++)
+        {
+            var part = made.GetRange(rows[k].From, rows[k].To - rows[k].From);
+            double tall = part.Max(m => m.Size), baseline = y + tall * 0.86;
+            double x = (width - part.Sum(m => m.Text.WidthIncludingTrailingWhitespace) + part[^1].Text.WidthIncludingTrailingWhitespace - part[^1].Text.Width) * align;
+            foreach (var m in part)
+            {
+                var shape = m.Text.BuildGeometry(new Point(x, baseline - m.Text.Baseline));
+                var place = new MatrixTransform(1, 0, -slant, 1, slant * baseline, 0);
+                pieces.Add(new Piece(Draw.Frozen(Geometry.Combine(Geometry.Empty, shape, GeometryCombineMode.Union, place, 0.05, ToleranceType.Absolute)), x, m.Text.Width, m.Word.Start, m.Word.End, k));
+                x += m.Text.WidthIncludingTrailingWhitespace;
+            }
+            y += tall * 0.98;
+        }
+        return Finish(pieces, new Size(width, y), font);
+    }
+
     /// <summary>Sets a line as a block where every row is stretched to the same width, like a gig poster.</summary>
     public static TextLayout Block(IReadOnlyList<LyricWord> words, Face face, Size box, double dpi)
     {

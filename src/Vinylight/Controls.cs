@@ -21,6 +21,9 @@ internal static class Icons
         Note = Shape("M6,2.5 L13,1.2 V11 A2.1,1.8 0 1 1 11.6,9.3 V4.6 L7.4,5.4 V12.8 A2.1,1.8 0 1 1 6,11.1 Z"),
         Text = Lines("M2.5,4 H13.5 M2.5,8 H10.5 M2.5,12 H12"),
         Picture = Lines("M2,3 H14 V13 H2 Z M2.5,11.5 L6,8 L8.5,10.5 L10.5,8.8 L13.5,11.6"),
+        Shrink = Lines("M2,2 H14 V14 H2 Z M5.5,5 H10.5 V10 H5.5 Z"),
+        Grow = Lines("M2,2 H14 V14 H2 Z M2.5,11.5 L6,8 L8.5,10.5 L10.5,8.8 L13.5,11.6"),
+        Expand = Lines("M9.5,2.5 H13.5 V6.5 M13.5,2.5 L9.6,6.4 M6.5,13.5 H2.5 V9.5 M2.5,13.5 L6.4,9.6"),
         Glow = Lines("M8,5.2 A2.8,2.8 0 1 1 7.99,5.2 M8,1.2 V2.6 M8,13.4 V14.8 M1.2,8 H2.6 M13.4,8 H14.8 M3.2,3.2 L4.2,4.2 M11.8,11.8 L12.8,12.8 M12.8,3.2 L11.8,4.2 M3.2,12.8 L4.2,11.8"),
         Buttons = Lines("M1.8,4 H14.2 V12 H1.8 Z M4,9.5 H12 M4,6.8 H8"),
         Widget = Lines("M4.5,2 H11.5 A2.5,2.5 0 0 1 14,4.5 V11.5 A2.5,2.5 0 0 1 11.5,14 H4.5 A2.5,2.5 0 0 1 2,11.5 V4.5 A2.5,2.5 0 0 1 4.5,2 Z M6.6,5.6 L10.6,8 L6.6,10.4 Z"),
@@ -65,6 +68,8 @@ internal sealed class IconButton : Button
     public Geometry Icon { get => _icon; set { if (_icon != value) { _icon = value; InvalidateVisual(); } } }
     /// <summary>For shuffle and repeat: whether it is switched on.</summary>
     public bool On { get => _on; set { if (_on != value) { _on = value; InvalidateVisual(); } } }
+    /// <summary>Draws the button on a round plate that can always be seen.</summary>
+    public bool Plate { get; set { field = value; InvalidateVisual(); } }
     public Brush Ink { get; set { field = value; InvalidateVisual(); } } = Brushes.White;
     /// <summary>The colour of an icon that is switched on.</summary>
     public Brush Highlight { get; set { field = value; InvalidateVisual(); } } = Ui.Accent;
@@ -81,10 +86,10 @@ internal sealed class IconButton : Button
     {
         double alpha = IsEnabled ? 1 : 0.3, r = _size / 2;
         var centre = new Point(r, r);
-        Color back = _filled ? Draw.Fade(Colors.White, IsMouseOver ? 1 : 0.92) : Draw.Fade(((SolidColorBrush)Ink).Color, IsMouseOver && IsEnabled ? 0.14 : 0);
+        Color back = _filled ? Draw.Fade(Colors.White, IsMouseOver ? 1 : 0.92) : Draw.Fade(((SolidColorBrush)Ink).Color, (Plate ? 0.17 : 0) + (IsMouseOver && IsEnabled ? 0.14 : 0));
         dc.PushOpacity(alpha);
         dc.DrawEllipse(Draw.Solid(back), IsKeyboardFocused && Ui.UsingKeys ? new Pen(Ui.Accent, 2) : null, centre, r, r);
-        double icon = _size * (_filled ? 0.46 : 0.5), k = icon / 16;
+        double icon = _size * (_filled || Plate ? 0.46 : 0.5), k = icon / 16;
         dc.PushTransform(new MatrixTransform(k, 0, 0, k, r - icon / 2, r - icon / 2));
         dc.DrawGeometry(_filled ? Brushes.Black : _on ? Highlight : Ink, null, _icon);
         dc.Pop();
@@ -95,6 +100,60 @@ internal sealed class IconButton : Button
             dc.DrawText(text, new Point(r - text.Width / 2, r - text.Height / 2));
         }
         dc.Pop();
+    }
+}
+
+/// <summary>A word on a long round plate, to go with the round buttons.</summary>
+internal sealed class PillButton : Button
+{
+    private readonly FormattedText _text;
+
+    public PillButton(string text, Action click)
+    {
+        _text = TextLayout.Format(text, Face.Bold, 12, 2);
+        _text.SetForegroundBrush(Brushes.White);
+        Template = null;
+        FocusVisualStyle = null;
+        Cursor = Cursors.Hand;
+        VerticalAlignment = VerticalAlignment.Center;
+        Margin = new Thickness(4, 0, 4, 0);
+        System.Windows.Automation.AutomationProperties.SetName(this, text);
+        Click += (_, _) => click();
+    }
+
+    protected override Size MeasureOverride(Size available) => new(_text.Width + 32, 30);
+    protected override void OnMouseEnter(MouseEventArgs e) { base.OnMouseEnter(e); InvalidateVisual(); }
+    protected override void OnMouseLeave(MouseEventArgs e) { base.OnMouseLeave(e); InvalidateVisual(); }
+    protected override void OnGotKeyboardFocus(KeyboardFocusChangedEventArgs e) { base.OnGotKeyboardFocus(e); InvalidateVisual(); }
+    protected override void OnLostKeyboardFocus(KeyboardFocusChangedEventArgs e) { base.OnLostKeyboardFocus(e); InvalidateVisual(); }
+    protected override void OnRender(DrawingContext dc)
+    {
+        var all = new Rect(RenderSize);
+        dc.DrawRoundedRectangle(Draw.Solid(Color.FromArgb(IsMouseOver ? (byte)95 : (byte)60, 255, 255, 255)), IsKeyboardFocused && Ui.UsingKeys ? new Pen(Ui.Accent, 2) : null, all, all.Height / 2, all.Height / 2);
+        dc.DrawText(_text, new Point((all.Width - _text.Width) / 2, (all.Height - _text.Height) / 2));
+    }
+}
+
+/// <summary>One of the small coloured buttons in the corner of the player.</summary>
+internal sealed class Dot : Button
+{
+    private readonly Color _colour;
+    public Dot(Color colour, string name, Action click)
+    {
+        _colour = colour;
+        Template = null;
+        FocusVisualStyle = null;
+        Cursor = Cursors.Hand;
+        ToolTip = name;
+        System.Windows.Automation.AutomationProperties.SetName(this, name);
+        Click += (_, _) => click();
+    }
+
+    protected override Size MeasureOverride(Size available) => new(20, 20);
+    protected override void OnRender(DrawingContext dc)
+    {
+        dc.DrawRectangle(Brushes.Transparent, null, new Rect(RenderSize));
+        dc.DrawEllipse(Draw.Solid(_colour), null, new Point(10, 10), 6, 6);
     }
 }
 

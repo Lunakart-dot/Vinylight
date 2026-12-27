@@ -20,6 +20,8 @@ public sealed class AppActions
     public required Action ToggleDemo { get; init; }
     public required Action OpenFlyout { get; init; }
     public required Action OpenWindow { get; init; }
+    public required Action OpenSettings { get; init; }
+    public required Action ToggleGlow { get; init; }
     public required Action Quit { get; init; }
     public bool IsDemo => Player() is DemoPlayer;
     /// <summary>What the app is doing, in one line.</summary>
@@ -146,6 +148,7 @@ public sealed class MainWindow : Window
     [
         new Border { Child = _song, Padding = new Thickness(22), CornerRadius = new CornerRadius(12), Background = Draw.Solid(Color.FromRgb(34, 31, 42)), Margin = new Thickness(0, 0, 0, 10) },
         new StackPanel { Margin = new Thickness(4, 2, 0, 14), Children = { _status } },
+        Row("Player", "The big cover with all buttons.", Click("Open", _app.OpenWindow)),
         Row("Full screen lyrics", $"Fills the screen with the lyrics. Esc closes it.{Shortcut(_app.StageKey)}", Click(_app.IsStage() ? "Close" : "Open", _app.ToggleStage)),
         Row("Demo song", "Shows everything without Spotify.", new Switch("Demo song", _app.IsDemo, _ => _app.ToggleDemo())),
     ];
@@ -153,14 +156,52 @@ public sealed class MainWindow : Window
     private UIElement[] Lyrics() =>
     [
         Row("Show lyrics on the desktop", "Shortcut: Ctrl+Alt+L", new Switch("Show lyrics on the desktop", _settings.ShowLyrics, v => Apply(() => _settings.ShowLyrics = v))),
-        Row("Style", "How the words look on the desktop and in full screen.", Pick("Style", Enum.GetValues<LyricStyle>(), v => v.ToString(), _settings.Style, v => _settings.Style = v)),
+        Row("Style", "How the words look on the desktop and in full screen.", Pick("Style", Styles.All, v => v.ToString(), _settings.Style, v => _settings.Style = v)),
+        Row("Date and clock", "Above the lyrics.", new Switch("Date and clock", _settings.Clock, v => Apply(() => _settings.Clock = v))),
         Row("Mix styles in full screen", "Changes to another style every few lines.", new Switch("Mix styles", _settings.Mix, v => Apply(() => _settings.Mix = v))),
         Row("Position on the desktop", "", Pick("Position", Enum.GetValues<Anchor>(), AnchorName, _settings.Anchor, v => _settings.Anchor = v)),
         Row("Text size", "", Slide("Text size", 0.6, 1.6, 0.05, _settings.TextScale, v => $"{v * 100:0}%", v => _settings.TextScale = v)),
         Row("Align text", "", Pick("Align text", Enum.GetValues<TextAlign>(), v => v switch { TextAlign.Auto => "Automatic", TextAlign.Center => "Centre", _ => v.ToString() }, _settings.Align, v => _settings.Align = v)),
         Row("Timing", "Move right if the words come too late. Shortcuts: Ctrl+Alt+. and Ctrl+Alt+,", Slide("Timing", -2000, 2000, 50, _settings.OffsetMs, v => $"{v:+0;-0;0} ms", v => _settings.OffsetMs = (int)v)),
         Row("Keep lyrics in front of other apps", "Off: they sit on the desktop, behind your windows.", new Switch("Keep lyrics in front", _settings.LyricsOnTop, v => Apply(() => _settings.LyricsOnTop = v))),
+        .. LookColours(),
     ];
+
+    private UIElement[] LookColours()
+    {
+        void Set(string value) { Apply(() => _settings.LyricsColours = value); ShowPage(); }
+        void SetText(string value) { Apply(() => _settings.TextColour = value); ShowPage(); }
+        bool own = HexColour.TryParse(_settings.TextColour, out var c);
+        return
+        [
+            Heading("Colours"),
+            Choice("Same as the edge glow", "", _settings.LyricsColours == "", () => Set("")),
+            Choice("From the album cover", "They change with each song.", _settings.LyricsColours == "Album", () => Set("Album")),
+            .. PairColours(_settings.LyricsColours, Set),
+            Row("Words", "White or black, whichever is readable.", new Switch("Automatic word colour", !own, v => SetText(v ? "" : "#FFFFFF"))),
+            Row("Your own word colour", "A hex code such as #FFF1D6", Hex(own ? HexColour.Format(c) : "", own, SetText)),
+        ];
+    }
+
+    /// <summary>Samples of two colours, and boxes for own ones.</summary>
+    private UIElement[] PairColours(string current, Action<string> set)
+    {
+        var pair = HexColour.ParsePair(current);
+        bool own = pair is not null && Neons.All(n => n.Value != current);
+        var (a, b) = pair ?? (new(255, 92, 170), new(92, 140, 255));
+        var colours = new WrapPanel { Margin = new Thickness(0, 12, 0, 0) };
+        foreach (var (name, value) in Neons)
+        {
+            var (x, y) = HexColour.ParsePair(value)!.Value;
+            colours.Children.Add(new Swatch(name, Draw.Frozen(new LinearGradientBrush(Of(x), Of(y), 45)), current == value, () => set(value)));
+        }
+        return
+        [
+            Card(new StackPanel { Children = { Ui.Text("Neon colours", 14), colours } }),
+            Row("Your own first colour", "A hex code such as #FF5CAA", Hex(HexColour.Format(a), own, v => set($"{v},{HexColour.Format(b)}"))),
+            Row("Your own second colour", "", Hex(HexColour.Format(b), own, v => set($"{HexColour.Format(a)},{v}"))),
+        ];
+    }
 
     private UIElement[] BackgroundPage()
     {
@@ -183,23 +224,20 @@ public sealed class MainWindow : Window
     private UIElement[] Glow()
     {
         void Set(string value) { Apply(() => _settings.NeonColours = value); ShowPage(); }
-        var pair = HexColour.ParsePair(_settings.NeonColours);
-        bool own = pair is not null && Neons.All(n => n.Value != _settings.NeonColours);
-        var (a, b) = pair ?? (new(255, 92, 170), new(92, 140, 255));
-        var colours = new WrapPanel { Margin = new Thickness(0, 12, 0, 0) };
-        foreach (var (name, value) in Neons)
-        {
-            var (x, y) = HexColour.ParsePair(value)!.Value;
-            colours.Children.Add(new Swatch(name, Draw.Frozen(new LinearGradientBrush(Of(x), Of(y), 45)), _settings.NeonColours == value, () => Set(value)));
-        }
+        bool moves = _settings.GlowMovement != GlowMovement.Still;
         return
         [
             Row("Edge glow", $"Light around the screen, in front of your apps.{Shortcut(_app.GlowKey)}", Pick("Edge glow", Enum.GetValues<GlowMode>(), g => g == GlowMode.Beat ? "Pulse to the beat" : g.ToString(), _settings.Glow, v => _settings.Glow = v)),
             Row("Strength", "", Slide("Strength", 0.2, 1, 0.05, _settings.GlowStrength, v => $"{v * 100:0}%", v => _settings.GlowStrength = v)),
-            Choice("Colours from the album cover", "They change with each song.", pair is null, () => Set("")),
-            Card(new StackPanel { Children = { Ui.Text("Neon colours", 14), colours } }),
-            Row("Your own first colour", "A hex code such as #FF5CAA", Hex(HexColour.Format(a), own, v => Set($"{v},{HexColour.Format(b)}"))),
-            Row("Your own second colour", "", Hex(HexColour.Format(b), own, v => Set($"{HexColour.Format(a)},{v}"))),
+            Row("Width", "", Slide("Width", 0.4, 2, 0.1, _settings.GlowWidth, v => $"{v * 100:0}%", v => _settings.GlowWidth = v)),
+            Row("Halo", "A light that travels around the screen. With \"Pulse to the beat\", the music sets how bright it is.", Pick("Halo", Enum.GetValues<GlowMovement>(), m => m == GlowMovement.Still ? "Off, glow everywhere" : m.ToString(), _settings.GlowMovement, v => { _settings.GlowMovement = v; Dispatcher.BeginInvoke(ShowPage); })),
+            .. moves ? new[]
+            {
+                Row("Time for one round", "", Slide("Time for one round", 2, 30, 1, _settings.GlowSeconds, v => $"{v:0} s", v => _settings.GlowSeconds = v)),
+                Row("Length of the halo", "", Slide("Length of the halo", 0.15, 1, 0.05, _settings.GlowTail, v => $"{v * 100:0}%", v => _settings.GlowTail = v)),
+            } : [],
+            Choice("Colours from the album cover", "They change with each song.", HexColour.ParsePair(_settings.NeonColours) is null, () => Set("")),
+            .. PairColours(_settings.NeonColours, Set),
         ];
     }
 
@@ -223,6 +261,13 @@ public sealed class MainWindow : Window
         [
             Note("A small player on your desktop, behind your other apps. Drag it anywhere, and double-click it to open this window. Right-click it to turn or close it."),
             Row("Show the music widget", "Vinylight keeps running without it.", new Switch("Show the music widget", _settings.Widget, v => Apply(() => _settings.Widget = v))),
+            Row("Look", "", Pick("Look", Enum.GetValues<WidgetLook>(), LookName, _settings.WidgetLook, v =>
+            {
+                _settings.WidgetLook = v;
+                // Half a cover only makes sense at the edge of the screen.
+                if (v == WidgetLook.Songs) (_settings.WidgetX, _settings.WidgetY, _settings.WidgetAngle) = (0, 0.9, 0);
+                Dispatcher.BeginInvoke(ShowPage);
+            })),
             Row("Opacity", "", Slide("Opacity", 0, 1, 0.05, _settings.WidgetOpacity, v => $"{v * 100:0}%", v => _settings.WidgetOpacity = v)),
             Row("Blur", "Softens the desktop behind it. You see it best at a low opacity.", Slide("Blur", 0, 50, 2, _settings.WidgetBlur, v => v == 0 ? "Off" : $"{v:0}", v => _settings.WidgetBlur = v)),
             Row("Size", "", Slide("Size", 0.8, 1.8, 0.05, _settings.WidgetScale, v => $"{v * 100:0}%", v => _settings.WidgetScale = v)),
@@ -233,13 +278,23 @@ public sealed class MainWindow : Window
         ];
     }
 
+    private void StartWithWindows(bool on)
+    {
+        if (Shell.SetStartsWithWindows(on) == on) return;
+        MessageBox.Show(this, "Windows didn't allow this change. Open Windows Settings, then Apps, then Startup, and change Vinylight there.", "Vinylight");
+        ShowPage();
+    }
+
     private UIElement[] General()
     {
         var rows = new List<UIElement>
         {
-            Row("Start with Windows", "Starts quietly, without this window.", new Switch("Start with Windows", Shell.StartsWithWindows, v => Shell.StartsWithWindows = v)),
-            Row("Show in the Start menu", "Then you can search for Vinylight and pin it to the taskbar.", new Switch("Show in the Start menu", Shell.InStartMenu, v => Shell.InStartMenu = v)),
+            Row("Start with Windows", "Starts quietly, without this window.", new Switch("Start with Windows", Shell.StartsWithWindows, StartWithWindows)),
         };
+        if (!Shell.IsStoreApp)
+        {
+            rows.Add(Row("Show in the Start menu", "Then you can search for Vinylight and pin it to the taskbar.", new Switch("Show in the Start menu", Shell.InStartMenu, v => Shell.InStartMenu = v)));
+        }
         var screens = System.Windows.Forms.Screen.AllScreens;
         if (screens.Length > 1)
         {
@@ -286,6 +341,15 @@ public sealed class MainWindow : Window
         grid.Children.Add(control.At(0, 1));
         return Card(grid);
     }
+
+    private static UIElement Heading(string text)
+    {
+        var t = Ui.Text(text, 17, strong: true);
+        t.Margin = new Thickness(2, 18, 0, 10);
+        return t;
+    }
+
+    private static string LookName(WidgetLook look) => look switch { WidgetLook.SmallCover => "Small cover", WidgetLook.Cover => "Big cover", WidgetLook.Songs => "Half cover at the edge", _ => look.ToString() };
 
     private static UIElement Note(string text)
     {

@@ -12,7 +12,7 @@ namespace Vinylight;
 /// <summary>A small music player that lives on the desktop, behind other apps. It can be dragged anywhere and turned to any angle.</summary>
 public sealed class WidgetWindow : Window
 {
-    private const double Side = 176, Round = 22, DragStart = 4, HandleSide = 22;
+    private const double Round = 22, DragStart = 4, HandleSide = 22;
     private readonly Scene _scene;
     private readonly AppActions _app;
     private readonly Border _glass = new(), _tint = new() { BorderThickness = new Thickness(1) };
@@ -21,6 +21,8 @@ public sealed class WidgetWindow : Window
     private readonly Border _handle = new() { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Cursor = Cursors.Hand, Visibility = Visibility.Hidden };
     private SongPanel? _panel;
     private double _scale;
+    private WidgetLook? _look;
+    private double Side => _look switch { WidgetLook.Cover => 250, WidgetLook.SmallCover => 230, WidgetLook.Songs => 286, _ => 176 };
     private nint _hwnd;
     private System.Drawing.Rectangle _screen, _area;
     /// <summary>Where the widget is when it is not turned. The window is larger by _pad on each side, so that a turned widget fits.</summary>
@@ -76,10 +78,13 @@ public sealed class WidgetWindow : Window
         if (!s.Widget) { if (IsVisible) Hide(); return; }
         new WindowInteropHelper(this).EnsureHandle();
         (_screen, _area) = (screen.Bounds, screen.WorkingArea);
-        if (_panel is null || _scale != s.WidgetScale)
+        if (_panel is null || _scale != s.WidgetScale || _look != s.WidgetLook)
         {
-            _scale = s.WidgetScale;
-            _panel = new SongPanel(_scene, _app.Player, _scale, square: true) { Margin = new Thickness(13 * _scale, 13 * _scale, 13 * _scale, 7 * _scale) };
+            (_scale, _look) = (s.WidgetScale, s.WidgetLook);
+            _panel = new SongPanel(_scene, _app.Player, _scale, _look switch
+            {
+                WidgetLook.Cover => PanelLook.Cover, WidgetLook.SmallCover => PanelLook.SmallCover, WidgetLook.Songs => PanelLook.Songs, _ => PanelLook.Square,
+            });
             _tint.Child = _panel;
             _tint.CornerRadius = new CornerRadius(Round * _scale);
             _body.Width = _body.Height = Side * _scale;
@@ -132,19 +137,21 @@ public sealed class WidgetWindow : Window
     /// </summary>
     private void Paint(Settings s)
     {
-        Color tint = HexColour.TryParse(s.WidgetColour, out var c) ? Color.FromRgb(c.R, c.G, c.B) : Draw.Mix(_scene.A, Colors.Black, 0.35);
-        object key = (s.Background, s.Background is "None" or "Picture" ? null : _scene.Art, tint, s.WidgetOpacity, s.WidgetBlur, _scale, (_x, _y, _side));
+        Color tint = HexColour.TryParse(s.WidgetColour, out var c) ? Color.FromRgb(c.R, c.G, c.B) : Draw.Mix(_scene.Album, Colors.Black, 0.35);
+        object key = (s.Background, s.Background is "None" or "Picture" ? null : _scene.Art, tint, s.WidgetOpacity, s.WidgetBlur, (_scale, _look), (_x, _y, _side));
         // A picture file can change under the same name, and nothing else here tells us.
         if (key.Equals(_drawn) && s.Background != "Picture") return;
         _drawn = key;
 
         var behind = Behind(_scene.Desktop(s.Background), s.WidgetBlur);
-        _glass.Background = s.WidgetBlur > 0 ? Draw.Frozen(new ImageBrush(behind) { Stretch = Stretch.Fill }) : null;
+        // Half a cover stands free on the desktop, without a card behind it.
+        bool card = _look != WidgetLook.Songs;
+        _glass.Background = card && s.WidgetBlur > 0 ? Draw.Frozen(new ImageBrush(behind) { Stretch = Stretch.Fill }) : null;
         // At least a trace of colour, because Windows lets clicks fall through where a window is fully clear.
-        _tint.Background = Draw.Solid(Draw.Fade(tint, Math.Max(0.01, s.WidgetOpacity)));
-        double light = Draw.Luminance(tint) * s.WidgetOpacity + Brightness(behind) * (1 - s.WidgetOpacity);
+        _tint.Background = Draw.Solid(Draw.Fade(tint, card ? Math.Max(0.01, s.WidgetOpacity) : 0.01));
+        double light = card ? Draw.Luminance(tint) * s.WidgetOpacity + Brightness(behind) * (1 - s.WidgetOpacity) : Brightness(behind);
         Color ink = light > 0.58 ? Color.FromRgb(38, 28, 40) : Colors.White;
-        _tint.BorderBrush = Draw.Solid(Draw.Fade(light > 0.58 ? Colors.White : ink, light > 0.58 ? 0.5 : 0.14));
+        _tint.BorderBrush = Draw.Solid(Draw.Fade(light > 0.58 ? Colors.White : ink, card ? light > 0.58 ? 0.5 : 0.14 : 0));
         _panel!.SetInk(ink);
         _handle.Background = Draw.Solid(ink);
         _handle.Child = new Icon(Icons.Turn, HandleSide * 0.6 * _scale, Draw.Solid(ink == Colors.White ? Color.FromRgb(38, 28, 40) : Colors.White)) { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };

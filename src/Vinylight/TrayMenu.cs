@@ -28,13 +28,14 @@ public sealed class TrayMenu : IDisposable
         var open = Item("Open Vinylight", null, false, _app.OpenWindow);
         open.Font = new System.Drawing.Font(open.Font, System.Drawing.FontStyle.Bold);
         menu.Items.Add(open);
+        menu.Items.Add(Item("Settings", null, false, _app.OpenSettings));
         menu.Items.Add(Item("Song controls", _app.FlyoutKey, false, _app.OpenFlyout));
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(Item("Full screen", _app.StageKey, _app.IsStage(), _app.ToggleStage));
         menu.Items.Add(Item("Show lyrics", 'L', s.ShowLyrics, () => { s.ShowLyrics = !s.ShowLyrics; _app.Changed(); }));
         menu.Items.Add(Item("Music widget", null, s.Widget, () => { s.Widget = !s.Widget; _app.Changed(); }));
         var styles = new ToolStripMenuItem("Style");
-        foreach (var style in Enum.GetValues<LyricStyle>()) styles.DropDownItems.Add(Item(style.ToString(), null, s.Style == style, () => { s.Style = style; _app.Changed(); }));
+        foreach (var style in Styles.All) styles.DropDownItems.Add(Item(style.ToString(), null, s.Style == style, () => { s.Style = style; _app.Changed(); }));
         menu.Items.Add(styles);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(Item("Quit", null, false, _app.Quit));

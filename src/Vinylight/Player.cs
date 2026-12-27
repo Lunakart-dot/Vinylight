@@ -196,6 +196,20 @@ public sealed class DemoPlayer : IPlayer
         return Task.CompletedTask;
     }
 
+    /// <summary>Made-up bars, because the demo song makes no sound.</summary>
+    public float[] Bands(double now)
+    {
+        var bands = new float[Spectrum.Bands];
+        if (!_playing) return bands;
+        double kick = Math.Exp(-(now % 0.5) * 6);
+        for (int b = 0; b < bands.Length; b++)
+        {
+            double low = Math.Exp(-b / 5.0) * kick, tune = 0.5 + 0.5 * Math.Sin(now * (1.7 + b * 0.23) + b * 1.9);
+            bands[b] = (float)Math.Clamp(0.12 + 0.75 * low + 0.6 * tune * tune, 0, 1);
+        }
+        return bands;
+    }
+
     public Task SeekAsync(double seconds) { _position = seconds; return Task.CompletedTask; }
 
     public event Action<Track>? TrackChanged;

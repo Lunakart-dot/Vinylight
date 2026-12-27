@@ -15,38 +15,45 @@ Play a song in Spotify and its lyrics light up word by word on your desktop or i
 
 ## What it does
 
-- **Word by word lyrics** in eight styles, on the desktop or in full screen.
+- **Word by word lyrics** in ten styles, on the desktop or in full screen.
 - **A live background** in the colours of the cover, behind your icons and apps. Your real wallpaper is never changed.
-- **An edge glow** that pulses to the beat.
+- **A player window** with the album cover, big or small, and all the media buttons.
+- **An edge glow** that pulses to the beat and travels around your screen.
 - **Song controls** that slide in when the song changes.
 - **A music widget** for your desktop that you can drag anywhere and turn to any angle.
 
-| Vinyl | Neon | Poster |
+| Player, big cover | Player, small cover | Stars |
 | --- | --- | --- |
-| ![Vinyl style: a turning record beside the lyrics](docs/vinyl.png) | ![Neon style: glowing sign text](docs/neon.png) | ![Poster style: stacked bold capitals](docs/poster.png) |
-| **Thread** | **Flash** | **App window** |
-| ![Thread style: lyrics as chat bubbles](docs/thread.png) | ![Flash style: one big word at a time](docs/flash.png) | ![The app window with the current song and settings](docs/app-window.png) |
+| ![The player window with a big album cover and media buttons](docs/player.png) | ![The player window with a small framed cover](docs/player-small.png) | ![Stars style: each word is a star, joined by lines](docs/stars.png) |
+| **Wave** | **Vinyl** | **Neon** |
+| ![Wave style: a round cover in a ring that moves with the sound](docs/wave.png) | ![Vinyl style: a turning record beside the lyrics](docs/vinyl.png) | ![Neon style: glowing sign text](docs/neon.png) |
+| **Thread** | **Poster** | **Flash** |
+| ![Thread style: lyrics as chat bubbles](docs/thread.png) | ![Poster style: stacked bold capitals](docs/poster.png) | ![Flash style: one big word at a time](docs/flash.png) |
 
 ## Install
 
 1. Download `Vinylight-win-x64.zip` from the [latest release](https://github.com/Lunakart-dot/Vinylight/releases/latest) and unzip it.
 2. Open `Vinylight.exe`. Windows may say it doesn't recognise the app, because it isn't signed. Choose **More info**, then **Run anyway**.
 3. Play a song in the Spotify desktop app. There is no login.
-4. All settings are in the app window. "Demo song" shows everything without Spotify.
+4. Press **Settings** at the bottom of the player for everything else. "Demo song" there shows everything without Spotify.
 
 You need a 64-bit PC with Windows 10 (1809 or later) or Windows 11. To remove the app, delete the exe and the folder `%LocalAppData%\Vinylight`.
 
 ## Use it
 
-**Styles:** Vinyl (a turning record with the album cover), Thread (chat bubbles), Sing, Poster, Flash, Neon, Scroll and Pill. In full screen, keys 1 to 8 pick a style, and Esc or a double-click closes it. "Mix" changes the style every few lines.
+**Styles:** Vinyl (a turning record with the album cover), Thread (chat bubbles), Sing, Poster, Flash, Neon, Scroll, Pill, Stars (each word is a star, joined by lines) and Wave (a round cover in a ring that moves with the sound). In full screen, keys 1 to 9 and 0 pick a style, moving the mouse shows the media buttons, and Esc or a double-click closes it. "Mix" changes the style every few lines.
+
+**Player:** opens with the app. It has the media buttons and quick switches over a big cover, or below a small one in a frame. Double-click it to fill the screen.
+
+**Halo:** the edge glow can travel around the screen, clockwise or anticlockwise, and gets brighter with the beat.
 
 **Background:** fills the whole desktop behind your icons and apps: the blurred cover, preset colours, your own hex code, a picture from your PC, or your normal wallpaper. Your real wallpaper is never changed. **Neon colours** colour the edge glow and the coloured text. They follow the album cover unless you pick a preset or your own hex codes.
 
-**Song controls:** a small card with the cover, shuffle, previous, play, next, repeat and a timeline you can drag. It slides in when the song changes. Click the icon next to the clock to open it at any time, or double-click the icon for the app window.
+**Song controls:** a small card with the cover, shuffle, previous, play, next, repeat and a timeline you can drag. It slides in when the song changes. Click the icon next to the clock to open it at any time, or double-click the icon for the player.
 
-<img src="docs/widget.png" alt="The music widget, slightly turned, with cover and play buttons" width="360">
+<img src="docs/widget.png" alt="The music widget, slightly turned, with cover and play buttons" width="360"> <img src="docs/half-cover.png" alt="The widget as half a cover at the edge of the screen, with play buttons" width="281">
 
-**Music widget:** a small square player with the album cover that stays on the desktop, behind your other apps. Drag it anywhere and double-click it to open the app window. Right-click it to straighten or close it, or to show the round button that turns it. You choose its size, colour, opacity and blur in the app window.
+**Music widget:** a small player that stays on the desktop, behind your other apps. It can be a square card, a big or small cover, or half a cover at the edge of the screen. Drag it anywhere and double-click it to open the player. Right-click it to straighten or close it, or to show the round button that turns it. You choose its size, colour, opacity and blur in the settings.
 
 | Shortcut | Does |
 | --- | --- |

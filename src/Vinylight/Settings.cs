@@ -4,9 +4,13 @@ using System.Text.Json.Serialization;
 
 namespace Vinylight;
 
-public enum LyricStyle { Vinyl, Thread, Sing, Poster, Flash, Neon, Scroll, Pill }
+public enum LyricStyle { Vinyl, Thread, Sing, Poster, Flash, Neon, Scroll, Pill, Stars, Wave, Cover }
+/// <summary>The lyric styles to choose from. Cover is only still there so that settings from 0.6.0 can be read.</summary>
+public static class Styles { public static readonly LyricStyle[] All = [.. Enum.GetValues<LyricStyle>().Where(s => s != LyricStyle.Cover)]; }
 public enum TextAlign { Auto, Left, Center }
 public enum GlowMode { Beat, Breathe, Steady, Off }
+public enum GlowMovement { Still, Clockwise, Anticlockwise }
+public enum WidgetLook { Square, Cover, SmallCover, Songs }
 public enum Anchor { TopLeft, Top, TopRight, Left, Middle, Right, BottomLeft, Bottom, BottomRight }
 
 public sealed class Settings
@@ -25,6 +29,14 @@ public sealed class Settings
     public bool Mix { get; set; }
     public TextAlign Align { get; set; } = TextAlign.Auto;
     public Anchor Anchor { get; set; } = Anchor.Bottom;
+    /// <summary>The date and the time above the lyrics.</summary>
+    public bool Clock { get; set; } = true;
+    /// <summary>The player shows a small cover in a frame instead of one that fills the height.</summary>
+    public bool SmallCover { get; set; }
+    /// <summary>One or two hex colours for the lyric styles, Album for the cover's colours, or empty for the same as the edge glow.</summary>
+    public string LyricsColours { get; set; } = "";
+    /// <summary>A hex colour for the words, or empty for white or black, whichever is readable.</summary>
+    public string TextColour { get; set; } = "";
     /// <summary>What sits behind the lyrics: Auto, None, Dark, Haze (the blurred cover), Picture, or a hex colour. Auto is Haze on the desktop and Dark in full screen.</summary>
     public string Background { get; set; } = "Auto";
     /// <summary>Slide the song controls in when the song changes or stops.</summary>
@@ -33,6 +45,7 @@ public sealed class Settings
     public double FlyoutSeconds { get; set; } = 4;
     /// <summary>The small music player on the desktop.</summary>
     public bool Widget { get; set; } = true;
+    public WidgetLook WidgetLook { get; set; } = WidgetLook.Square;
     /// <summary>A hex colour, or Album for the colour of the cover.</summary>
     public string WidgetColour { get; set; } = "#2A2A30";
     /// <summary>0 to 1. How much of the desktop its colour hides.</summary>
@@ -45,7 +58,7 @@ public sealed class Settings
     /// <summary>Where it is, as a share of the free room on the screen.</summary>
     public double WidgetX { get; set; } = 0.97;
     public double WidgetY { get; set; } = 0.05;
-    /// <summary>One or two hex colours for the edge glow and neon text, or empty to follow the album cover.</summary>
+    /// <summary>One or two hex colours for the edge glow, or empty to follow the album cover.</summary>
     public string NeonColours { get; set; } = "";
     /// <summary>1 is the normal text size.</summary>
     public double TextScale { get; set; } = 1;
@@ -54,6 +67,14 @@ public sealed class Settings
     public GlowMode Glow { get; set; } = GlowMode.Beat;
     /// <summary>0 to 1.</summary>
     public double GlowStrength { get; set; } = 0.7;
+    /// <summary>Whether the glow fills the whole edge or travels around it as a halo.</summary>
+    public GlowMovement GlowMovement { get; set; } = GlowMovement.Clockwise;
+    /// <summary>Seconds for one way around.</summary>
+    public double GlowSeconds { get; set; } = 7;
+    /// <summary>How much of the edge the halo's tail covers, from 0 to 1.</summary>
+    public double GlowTail { get; set; } = 0.55;
+    /// <summary>1 is the normal width.</summary>
+    public double GlowWidth { get; set; } = 1;
     /// <summary>Device name of the screen to use, or empty for the main one.</summary>
     public string Screen { get; set; } = "";
 
@@ -65,9 +86,22 @@ public sealed class Settings
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Write(e); }
     }
 
+    /// <summary>Version 0.6.0 kept a list of played songs, which is no longer used.</summary>
+    public static void DropOldFiles()
+    {
+        try { File.Delete(Path.Combine(DataFolder, "recent-songs.json")); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
+
     public static Settings Load()
     {
-        try { return JsonSerializer.Deserialize<Settings>(File.ReadAllText(FilePath), Json) ?? new(); }
+        try
+        {
+            var s = JsonSerializer.Deserialize<Settings>(File.ReadAllText(FilePath), Json) ?? new();
+            // The player took the place of the Cover style.
+            if (s.Style == LyricStyle.Cover) s.Style = LyricStyle.Stars;
+            return s;
+        }
         catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) { return new(); }
     }
 

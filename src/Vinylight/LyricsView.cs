@@ -6,17 +6,19 @@ using Vinylight.Core;
 namespace Vinylight;
 
 /// <summary>Draws the lyrics in the chosen style.</summary>
-public sealed class LyricsView(Scene scene) : FrameworkElement
+public sealed partial class LyricsView(Scene scene) : FrameworkElement
 {
     private const double BreakSeconds = 4, EarlyShow = 1.5, SlideSeconds = 0.35;
+    /// <summary>The height of the clock above the lyrics on the desktop, as a share of the text size.</summary>
+    public const double ClockShare = 2.4;
     private const int LinesPerMixedStyle = 4;
-    private static readonly LyricStyle[] MixStyles = [LyricStyle.Sing, LyricStyle.Poster, LyricStyle.Thread, LyricStyle.Flash, LyricStyle.Neon, LyricStyle.Vinyl];
+    private static readonly LyricStyle[] MixStyles = [LyricStyle.Sing, LyricStyle.Poster, LyricStyle.Thread, LyricStyle.Flash, LyricStyle.Neon, LyricStyle.Vinyl, LyricStyle.Stars, LyricStyle.Wave];
 
     private readonly Dictionary<object, TextLayout> _layouts = [];
     private readonly Dictionary<string, ImageSource> _images = [];
     private string? _message;
     private double _messageUntil, _time, _opacity, _slideFrom, _scroll, _spin;
-    private bool _dirty = true, _fullScreen, _mix;
+    private bool _dirty = true, _fullScreen, _mix, _clock;
     private int _index = -1;
     private LyricStyle _chosen;
     private TextAlign _align;
@@ -24,13 +26,16 @@ public sealed class LyricsView(Scene scene) : FrameworkElement
     private Color _ink = Colors.White;
 
     private double Dpi => VisualTreeHelper.GetDpi(this).PixelsPerDip;
+    /// <summary>True while the bars around the cover need the sound.</summary>
+    public bool WantsSound => _opacity > 0 && Current == LyricStyle.Wave;
     private LyricStyle Current => _mix && _fullScreen && _index >= 0 ? MixStyles[_index / LinesPerMixedStyle % MixStyles.Length] : _chosen;
     private double Align(double automatic) => _align switch { TextAlign.Left => 0, TextAlign.Center => 0.5, _ => automatic };
 
     public void Configure(Settings s, double font, bool fullScreen, bool lightBackground)
     {
         (_chosen, _align, _font, _fullScreen, _mix) = (s.Style, s.Align, font, fullScreen, s.Mix);
-        _ink = lightBackground ? Color.FromRgb(18, 18, 26) : Colors.White;
+        _clock = s.Clock;
+        _ink = HexColour.TryParse(s.TextColour, out var c) ? Color.FromRgb(c.R, c.G, c.B) : lightBackground ? Color.FromRgb(18, 18, 26) : Colors.White;
         Refresh();
     }
 
@@ -39,6 +44,7 @@ public sealed class LyricsView(Scene scene) : FrameworkElement
     {
         _layouts.Clear();
         _images.Clear();
+        (_sky, _oldSky) = (null, null);
         _dirty = true;
     }
 
@@ -63,7 +69,7 @@ public sealed class LyricsView(Scene scene) : FrameworkElement
         if (_message is not null && Now.Seconds > _messageUntil + 0.4) { _message = null; _dirty = true; }
         bool message = _message is not null && Now.Seconds < _messageUntil;
         bool hasLyrics = scene.Doc is { Lines.Count: > 0 };
-        bool show = message || visible && (hasLyrics || _fullScreen || _chosen == LyricStyle.Vinyl && scene.Title.Length > 0);
+        bool show = message || visible && (hasLyrics || _fullScreen || _chosen is LyricStyle.Vinyl or LyricStyle.Wave && scene.Title.Length > 0);
         double before = _opacity;
         _opacity = Math.Clamp(_opacity + (show ? dt : -dt) * 3, 0, 1);
         if (_opacity == 0 && before == 0) return false;
@@ -71,6 +77,10 @@ public sealed class LyricsView(Scene scene) : FrameworkElement
         // Drawing is the expensive part, so a frame that would look the same is skipped.
         bool moving = _dirty || jumped || _message is not null || _opacity != before;
         if (Current == LyricStyle.Vinyl && playing) { _spin = (_spin + dt * 70) % 360; moving = true; }
+        // The bars also need a moment to sink when the music stops.
+        if (Current == LyricStyle.Wave) moving |= playing || scene.Bands.Any(b => b > 0.01f);
+        if (_clock && ClockText() != _clockText) { _clockText = ClockText(); moving = true; }
+        if (Current == LyricStyle.Stars) moving |= Now.Seconds - _skySince < SkyFade + 0.1;
 
         if (scene.Doc is { Lines.Count: > 0 } doc)
         {
@@ -84,7 +94,7 @@ public sealed class LyricsView(Scene scene) : FrameworkElement
             var line = doc.Lines[_index];
             moving |= diff != 0 || Now.Seconds - _slideFrom < SlideSeconds + 0.1
                 || time > line.End + 0.7 && time < line.End + 1.5
-                || line.Words.Any(w => time > w.Start && time < w.End + 0.3);
+                || line.Words.Any(w => time > w.Start && time < w.End + (Current == LyricStyle.Stars ? 1.4 : 0.3));
         }
         if (moving) InvalidateVisual();
         _dirty = false;
@@ -99,11 +109,22 @@ public sealed class LyricsView(Scene scene) : FrameworkElement
         bool message = _message is not null && Now.Seconds < _messageUntil + 0.4;
         var style = Current;
 
-        if (_fullScreen && style != LyricStyle.Vinyl) DrawSongPill(dc, new Point(ActualWidth / 2, ActualHeight * 0.12));
+        if (_clock)
+        {
+            double size = _fullScreen ? Math.Min(ActualHeight * 0.13, ActualWidth * 0.1) : _font * ClockShare / 1.4;
+            // The arm of the record player needs the middle, so the clock moves above the words there.
+            double middle = _fullScreen && style == LyricStyle.Vinyl ? 0.66 : 0.5;
+            DrawClock(dc, ActualWidth * middle, _fullScreen ? ActualHeight * 0.045 : _font * 0.2, size);
+            if (!_fullScreen) area = new Rect(0, _font * ClockShare, area.Width, Math.Max(10, area.Height - _font * ClockShare));
+        }
+        else if (_fullScreen && style != LyricStyle.Vinyl) DrawSongPill(dc, new Point(ActualWidth / 2, ActualHeight * 0.12));
         if (style == LyricStyle.Vinyl && !(message && !_fullScreen && scene.Title.Length == 0)) area = DrawVinyl(dc, area);
         else { double pad = Math.Min(_font * (style == LyricStyle.Pill ? 0.3 : 1), ActualHeight * 0.1); area.Inflate(-(_fullScreen ? ActualWidth * 0.1 : _font), -(_fullScreen ? ActualHeight * 0.17 : pad)); }
 
-        if (_fullScreen && style == LyricStyle.Poster) area = new Rect(area.Left, area.Top + ActualHeight * 0.05, area.Width, area.Height - ActualHeight * 0.05);
+        if (_fullScreen && _clock && style is not (LyricStyle.Vinyl or LyricStyle.Wave)) area = new Rect(area.Left, ActualHeight * 0.25, area.Width, ActualHeight * 0.66);
+        else if (_fullScreen && style == LyricStyle.Poster) area = new Rect(area.Left, area.Top + ActualHeight * 0.05, area.Width, area.Height - ActualHeight * 0.05);
+
+        if (style == LyricStyle.Wave && scene.Title.Length > 0) area = DrawWave(dc, area);
 
         if (message) DrawMessage(dc, area);
         else if (scene.Doc is { Lines.Count: > 0 } doc && _index >= 0 && _index < doc.Lines.Count)
@@ -112,7 +133,7 @@ public sealed class LyricsView(Scene scene) : FrameworkElement
             bool lastOrLongGap = _index + 1 >= doc.Lines.Count || doc.Lines[_index + 1].Start - line.End > BreakSeconds;
             double leave = _time > line.End + 0.8 && lastOrLongGap ? Math.Clamp(1 - (_time - line.End - 0.8) * 2, 0, 1) : 1;
             // These two keep earlier lines on screen, so they have nothing to clear away in a break.
-            dc.PushOpacity(style is LyricStyle.Thread or LyricStyle.Scroll ? 1 : leave);
+            dc.PushOpacity(style is LyricStyle.Thread or LyricStyle.Scroll or LyricStyle.Stars ? 1 : leave);
             switch (style)
             {
                 case LyricStyle.Thread: DrawThread(dc, area, doc); break;
@@ -121,6 +142,8 @@ public sealed class LyricsView(Scene scene) : FrameworkElement
                 case LyricStyle.Neon: DrawNeon(dc, area, line); break;
                 case LyricStyle.Scroll: DrawScroll(dc, area, doc); break;
                 case LyricStyle.Pill: DrawPill(dc, area, line); break;
+                case LyricStyle.Stars: DrawStars(dc, area, doc); break;
+                case LyricStyle.Wave: DrawMixed(dc, area, line); break;
                 default: DrawSing(dc, area, doc, Align(style == LyricStyle.Vinyl ? 0 : 0.5)); break;
             }
             dc.Pop();
@@ -318,7 +341,7 @@ public sealed class LyricsView(Scene scene) : FrameworkElement
     {
         double radius = Math.Min(area.Height * (_fullScreen ? 0.3 : 0.4), area.Width * 0.17);
         double left = area.Width * (_fullScreen ? 0.05 : 0.03);
-        var centre = new Point(left + radius, area.Height / 2);
+        var centre = new Point(left + radius, area.Top + area.Height / 2);
         double margin = radius * 0.3;
         var at = new Rect(centre.X - radius - margin, centre.Y - radius - margin, 2 * (radius + margin), 2 * (radius + margin));
 
@@ -362,7 +385,7 @@ public sealed class LyricsView(Scene scene) : FrameworkElement
         DrawArm(dc, centre, radius);
 
         double textLeft = centre.X + radius * 1.42;
-        return new Rect(textLeft, area.Height * 0.12, Math.Max(20, area.Width - textLeft - area.Width * (_fullScreen ? 0.06 : 0.02)), area.Height * 0.76);
+        return new Rect(textLeft, area.Top + area.Height * 0.12, Math.Max(20, area.Width - textLeft - area.Width * (_fullScreen ? 0.06 : 0.02)), area.Height * 0.76);
     }
 
     private DrawingVisual Record(double radius, Point c)
@@ -513,7 +536,7 @@ public sealed class LyricsView(Scene scene) : FrameworkElement
     /// <summary>On the desktop anything can be behind the text, so it gets a soft shadow.</summary>
     private void DrawShadow(DrawingContext dc, TextLayout text, double x, double y)
     {
-        if (_fullScreen || _ink != Colors.White) return;
+        if (_fullScreen || Draw.Luminance(_ink) < 0.5) return;
         text.Shadow ??= BlurImage(text, Colors.Black, 0.7);
         dc.DrawImage(text.Shadow, Moved(text, x, y));
     }

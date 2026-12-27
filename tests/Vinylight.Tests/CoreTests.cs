@@ -189,6 +189,88 @@ public class SignalTests
     }
 }
 
+public class LookTests
+{
+    [Fact]
+    public void A_low_note_and_a_high_note_move_different_bars()
+    {
+        const int rate = 48000;
+        int Loudest(double hz)
+        {
+            var s = new Spectrum(rate);
+            for (int i = 0; i < rate; i++) s.Add((float)(0.4 * Math.Sin(2 * Math.PI * hz * i / rate)));
+            Assert.All(s.Levels, l => Assert.InRange(l, 0, 1));
+            Assert.True(s.Levels.Max() > 0.8);
+            return s.Levels.ToList().IndexOf(s.Levels.Max());
+        }
+        int low = Loudest(80), middle = Loudest(900), high = Loudest(8000);
+        Assert.True(low < 4 && middle is > 8 and < 17 && high > 19, $"{low} {middle} {high}");
+    }
+
+    [Theory]
+    [InlineData(44100)]
+    [InlineData(96000)]
+    [InlineData(192000)]
+    public void Bars_sink_in_silence(int rate)
+    {
+        var s = new Spectrum(rate);
+        for (int i = 0; i < rate; i++) s.Add((float)Math.Sin(i * 0.05));
+        for (int i = 0; i < rate * 2; i++) s.Add(0);
+        Assert.All(s.Levels, l => Assert.True(l < 0.01));
+    }
+
+    [Fact]
+    public void Words_stay_in_the_sky_and_apart()
+    {
+        for (int seed = 0; seed < 60; seed++)
+        {
+            double[] widths = [50, 20, 90, 60, 15, 110, 40, 30, 70, 55, 25, 80];
+            const double w = 800, h = 380, label = 45;
+            var places = StarMap.Place(seed, widths, w, h, label);
+            Assert.Equal(places, StarMap.Place(seed, widths, w, h, label));
+            for (int i = 0; i < places.Length; i++)
+            {
+                Assert.InRange(places[i].X, widths[i] / 2, w - widths[i] / 2);
+                Assert.InRange(places[i].Y, 0, h - label * 0.7);
+                for (int j = 0; j < i; j++)
+                    Assert.False(Math.Abs(places[i].X - places[j].X) < (widths[i] + widths[j]) / 2 && Math.Abs(places[i].Y - places[j].Y) < label * 0.9, $"seed {seed}: {i} covers {j}");
+            }
+        }
+    }
+
+    [Fact]
+    public void Skies_cover_all_lines_in_order()
+    {
+        var lines = LrcParser.Parse(string.Join("\n", Enumerable.Range(0, 30).Select(i => $"[00:{i * 2:00}.00]" + string.Join(' ', Enumerable.Repeat("word", 1 + i % 17)))), "t").Lines;
+        var skies = StarMap.Skies(lines);
+        Assert.Equal(0, skies[0]);
+        Assert.Equal(skies.Order().Distinct(), skies);
+        Assert.Empty(StarMap.Skies([]));
+    }
+
+    [Fact]
+    public void The_way_around_is_clockwise_and_even()
+    {
+        const double aspect = 16 / 9.0;
+        (double X, double Y)[] way = [(0.001, 0), (0.5, 0), (0.999, 0), (1, 0.5), (0.999, 1), (0.5, 1), (0.001, 1), (0, 0.5)];
+        var along = way.Select(p => HaloShape.Along(p.X, p.Y, aspect)).ToList();
+        Assert.Equal(along.Order(), along);
+        Assert.All(along, a => Assert.InRange(a, 0, 1));
+        // Half of the top edge is 16 of the 50 parts around a 16:9 screen, divided by two.
+        Assert.Equal(8 / 50.0, along[1], 3);
+        Assert.Equal((16 + 4.5) / 50, along[3], 3);
+    }
+
+    [Fact]
+    public void The_halo_has_its_tail_behind_it()
+    {
+        Assert.Equal(1, HaloShape.At(0.3, 0.3, 0.5, true), 3);
+        Assert.True(HaloShape.At(0.2, 0.3, 0.5, true) > 0.6 && HaloShape.At(0.4, 0.3, 0.5, true) < 0.1);
+        Assert.True(HaloShape.At(0.4, 0.3, 0.5, false) > 0.6 && HaloShape.At(0.2, 0.3, 0.5, false) < 0.1);
+        Assert.True(HaloShape.At(0.95, 0.05, 0.5, true) > 0.6);
+    }
+}
+
 public sealed class ServiceTests : IDisposable
 {
     private readonly string _dir = Directory.CreateTempSubdirectory().FullName;

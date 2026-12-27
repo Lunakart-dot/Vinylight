@@ -16,10 +16,15 @@ public sealed class Scene
     public BitmapSource Art { get; set; }
     public Color A { get; private set; }
     public Color B { get; private set; }
+    /// <summary>The first colour of the cover, also when the user has picked other colours.</summary>
+    public Color Album { get; set; }
+    /// <summary>The loudness from low to high notes, each 0 to 1.</summary>
+    public IReadOnlyList<float> Bands { get; set; } = new float[Spectrum.Bands];
 
     public Scene()
     {
         SetColours(Palette.Neutral);
+        Album = A;
         Art = PlaceholderArt(A, B);
     }
 
@@ -117,6 +122,11 @@ public sealed class Scene
     public static BitmapSource ReadPicture(string path, int width = 1600)
     {
         using var file = File.OpenRead(path);
+        return ReadPicture(file, width);
+    }
+
+    public static BitmapSource ReadPicture(Stream file, int width)
+    {
         var image = new BitmapImage();
         image.BeginInit();
         image.CacheOption = BitmapCacheOption.OnLoad;
