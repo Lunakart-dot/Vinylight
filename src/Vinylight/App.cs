@@ -47,6 +47,9 @@ public sealed class App : Application
     private bool _polling;
     private string _lastPollError = "";
     private GlowMode _glowBeforeOff = GlowMode.Beat;
+    /// <summary>The lyrics as they were found, without symbols.</summary>
+    private LyricsDoc? _found;
+    private bool _symbols;
     private (Rgb, Rgb) _albumColours = Palette.Neutral;
     private double _lastFrame, _lastPlaying = double.MinValue;
 
@@ -192,7 +195,9 @@ public sealed class App : Application
 
     private void SetLyrics(LyricsDoc? doc)
     {
-        _scene.Doc = doc;
+        _found = doc;
+        _symbols = _settings.Symbols;
+        _scene.Doc = doc is not null && _symbols ? Symbols.Mark(doc) : doc;
         _window.View.Restart();
         _stage.View.Restart();
     }
@@ -241,6 +246,7 @@ public sealed class App : Application
         var c = HexColour.ParsePair(_settings.NeonColours) ?? _albumColours;
         _glow.SetColours(c);
         _scene.Album = System.Windows.Media.Color.FromRgb(_albumColours.Item1.R, _albumColours.Item1.G, _albumColours.Item1.B);
+        _scene.Album2 = System.Windows.Media.Color.FromRgb(_albumColours.Item2.R, _albumColours.Item2.G, _albumColours.Item2.B);
         _scene.SetColours(_settings.LyricsColours == "Album" ? _albumColours : HexColour.ParsePair(_settings.LyricsColours) ?? c);
         _window.View.Refresh();
         _stage.View.Refresh();
@@ -367,6 +373,7 @@ public sealed class App : Application
         var screen = WinForms.Screen.AllScreens.FirstOrDefault(s => s.DeviceName == _settings.Screen) ?? WinForms.Screen.PrimaryScreen!;
         _glow.SetScreen(screen.Bounds);
         _glow.Configure(_settings);
+        if (_symbols != _settings.Symbols) SetLyrics(_found);
         _wallpaper.Configure(_settings.Background, screen.Bounds);
         _window.Configure(_settings, screen.WorkingArea);
         _flyout.Configure(_settings, screen.WorkingArea);

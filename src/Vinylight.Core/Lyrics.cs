@@ -1,7 +1,13 @@
+using System.Text.Json.Serialization;
+
 namespace Vinylight.Core;
 
 /// <summary>A word or syllable. Text keeps its trailing space, so joining the words gives the line. Times are in seconds.</summary>
-public sealed record LyricWord(string Text, double Start, double End);
+public sealed record LyricWord(string Text, double Start, double End)
+{
+    /// <summary>The drawing in front of the word as path data, or null.</summary>
+    [JsonIgnore] public string? Symbol { get; init; }
+}
 
 public sealed record LyricLine(double Start, double End, IReadOnlyList<LyricWord> Words)
 {

@@ -318,6 +318,45 @@ public class GlitchTests
     }
 }
 
+public class SymbolTests
+{
+    private static LyricLine Line(params string[] words) => new(0, 1, [.. words.Select(w => new LyricWord(w, 0, 1))]);
+    private static string[] Marks(LyricsDoc doc, int line) => [.. doc.Lines[line].Words.Select(w => w.Symbol ?? "")];
+
+    [Theory]
+    [InlineData("Love, ", "heart")]
+    [InlineData("(night", "moonlight")]
+    [InlineData("city\u2019s ", "town")]
+    [InlineData("प्यार", "love")]
+    public void Finds_a_word_in_any_form(string word, string same) => Assert.Equal(Symbols.For(same), Symbols.For(word) ?? "none");
+
+    [Theory]
+    [InlineData("the ")]
+    [InlineData("glove")]
+    [InlineData("...")]
+    [InlineData("")]
+    public void Other_words_have_none(string word) => Assert.Null(Symbols.For(word));
+
+    [Fact]
+    public void There_are_fifty() => Assert.Equal(50, Symbols.All.Select(s => s.Shape).Distinct().Count());
+
+    [Fact]
+    public void Marks_two_words_in_a_line_and_not_the_same_twice()
+    {
+        var doc = Symbols.Mark(new([Line("love ", "love ", "city ", "rain "), Line("love ", "door"), Line("love")], true, ""));
+        Assert.Equal([Symbols.For("love")!, "", Symbols.For("city")!, ""], Marks(doc, 0));
+        Assert.Equal(["", Symbols.For("door")!], Marks(doc, 1));
+        Assert.Equal([Symbols.For("love")!], Marks(doc, 2));
+    }
+
+    [Fact]
+    public void Syllables_count_as_one_word()
+    {
+        var doc = Symbols.Mark(new([Line("mu", "sic ", "sun", "day")], true, ""));
+        Assert.Equal([Symbols.For("music")!, "", "", ""], Marks(doc, 0));
+    }
+}
+
 public sealed class ServiceTests : IDisposable
 {
     private readonly string _dir = Directory.CreateTempSubdirectory().FullName;

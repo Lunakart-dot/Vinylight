@@ -40,6 +40,8 @@ public sealed class Settings
     public string LyricsColours { get; set; } = "";
     /// <summary>A hex colour for the words, or empty for white or black, whichever is readable.</summary>
     public string TextColour { get; set; } = "";
+    /// <summary>Small drawings in the album's colours in front of words like love or night.</summary>
+    public bool Symbols { get; set; } = true;
     /// <summary>What sits behind the lyrics: Auto, None, Dark, Haze (the blurred cover), Picture, or a hex colour. Auto is Haze on the desktop and Dark in full screen.</summary>
     public string Background { get; set; } = "Auto";
     /// <summary>Slide the song controls in when the song changes or stops.</summary>

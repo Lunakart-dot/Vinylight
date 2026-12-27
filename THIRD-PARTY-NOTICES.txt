@@ -3,6 +3,7 @@ Vinylight includes the following software, all under the MIT License below.
   .NET runtime, WPF and Windows Forms  Copyright (c) .NET Foundation and Contributors
   NAudio                               Copyright (c) Mark Heath
   YamlDotNet                           Copyright (c) Antoine Aubry and contributors
+  Phosphor Icons (symbols)             Copyright (c) 2023 Phosphor Icons
 
 The fonts Inter, Anton and Varela Round are under the SIL Open Font License.
 See FONT-LICENSES.txt in the download, or src/Vinylight/Fonts/LICENSES.txt in the source.

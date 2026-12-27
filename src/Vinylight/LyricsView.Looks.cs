@@ -57,7 +57,7 @@ public sealed partial class LyricsView
                 IReadOnlyList<LyricWord> part = [.. doc.Lines[i].Words.Skip(from).Take(to - from)];
                 words.Add((string.Concat(part.Select(w => w.Text)).Trim(), part));
             }
-        var widths = words.Select(w => TextLayout.Format(w.Text, Face.Bold, small, Dpi).Width).ToList();
+        var widths = words.Select(w => TextLayout.Lead(w.Words[0], Face.Bold, small) + TextLayout.Format(w.Text, Face.Bold, small, Dpi).Width).ToList();
         var places = StarMap.Place(first + doc.Lines.Count * 31, widths, area.Width, area.Height, small * 2.3);
         return new Sky(first, [.. words.Select((w, i) => new Star(w.Text, w.Words, w.Words[0].Start, w.Words[^1].End, new Point(area.Left + places[i].X, area.Top + places[i].Y)))]);
     }
@@ -112,7 +112,7 @@ public sealed partial class LyricsView
             dc.PushOpacity(grow);
             DrawSpark(dc, star.At, spark * (1 + big * 0.9), Draw.Fade(light, 0.75 + 0.25 * big));
             double font = small + (_font * 1.15 - small) * big;
-            var text = Cached((sky.First, i, "star"), () => TextLayout.Flow([new LyricWord(star.Text, 0, 0)], Face.Bold, _font * 1.15, double.MaxValue, 0, Dpi));
+            var text = Cached((sky.First, i, "star"), () => TextLayout.Flow([new LyricWord(star.Text, 0, 0) { Symbol = star.Words[0].Symbol }], Face.Bold, _font * 1.15, double.MaxValue, 0, Dpi));
             double scale = Math.Min(font / text.Font, area.Width / Math.Max(1, text.Size.Width)), w = text.Size.Width * scale;
             double x = Math.Clamp(star.At.X - w / 2, area.Left, Math.Max(area.Left, area.Right - w)), y = Math.Min(star.At.Y + spark * (1 + big * 0.5), area.Bottom - text.Size.Height * scale);
             dc.PushTransform(new MatrixTransform(scale, 0, 0, scale, x, y));
@@ -124,7 +124,7 @@ public sealed partial class LyricsView
                 dc.DrawImage(text.Sung, text.ImageAt);
                 dc.Pop();
             }
-            dc.DrawGeometry(Draw.Solid(Draw.Fade(_ink, 0.62 + 0.38 * big)), null, text.Outline);
+            Words(dc, text, double.MinValue, _ => _ink, 0.62 + 0.38 * big, Backdrop);
             dc.Pop();
             dc.Pop();
         }

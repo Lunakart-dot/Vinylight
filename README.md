@@ -16,6 +16,7 @@ Play a song in Spotify and its lyrics light up word by word on your desktop or i
 ## What it does
 
 - **Word by word lyrics** in ten styles, on the desktop or in full screen.
+- **Symbols next to words**, like a heart for "love" or a moon for "night", in the colours of the album cover.
 - **A live background** in the colours of the cover, behind your icons and apps. Your real wallpaper is never changed.
 - **A player window** with the album cover, big or small, and all the media buttons.
 - **An edge glow** that pulses to the beat and travels around your screen.
@@ -27,7 +28,7 @@ Play a song in Spotify and its lyrics light up word by word on your desktop or i
 | --- | --- | --- |
 | ![The player window with a big album cover and media buttons](docs/player.png) | ![The player window with a small framed cover](docs/player-small.png) | ![Stars style: each word is a star, joined by lines](docs/stars.png) |
 | **Wave** | **Vinyl** | **Neon** |
-| ![Wave style: a round cover in a ring that moves with the sound](docs/wave.png) | ![Vinyl style: a turning record beside the lyrics](docs/vinyl.png) | ![Neon style: glowing sign text](docs/neon.png) |
+| ![Wave style: symbols next to words and a round cover in a ring that moves with the sound](docs/wave.png) | ![Vinyl style: a turning record beside lyrics with symbols](docs/vinyl.png) | ![Neon style: glowing sign text](docs/neon.png) |
 | **Glitch on the cover** | **Glitch on the lyrics** | **Thread** |
 | ![The glitch on the album cover, with jumping slices and print dots](docs/glitch-cover.png) | ![The glitch on full screen lyrics and a logo](docs/glitch-lyrics.png) | ![Thread style: lyrics as chat bubbles](docs/thread.png) |
 
@@ -43,6 +44,10 @@ You need a 64-bit PC with Windows 10 (1809 or later) or Windows 11. To remove th
 ## Use it
 
 **Styles:** Vinyl (a turning record with the album cover), Thread (chat bubbles), Sing, Poster, Flash, Neon, Scroll, Pill, Stars (each word is a star, joined by lines) and Wave (a round cover in a ring that moves with the sound). In full screen, keys 1 to 9 and 0 pick a style, moving the mouse shows the media buttons, and Esc or a double-click closes it. "Mix" changes the style every few lines.
+
+**Symbols:** 50 of the most common words in songs get a small picture in the colours of the album cover. It works for English and for many Hindi and Spanish words, and can be turned off under Lyrics in the settings.
+
+<img src="docs/symbols.png" alt="The 50 symbols, each with its word, such as heart, time, night and day" width="650">
 
 **Player:** opens with the app. It has the media buttons and quick switches over a big cover, or below a small one in a frame. Double-click it to fill the screen.
 
@@ -91,7 +96,7 @@ Bug reports and ideas are welcome in [Issues](https://github.com/Lunakart-dot/Vi
 
 ## Licence
 
-Vinylight is free software under the [GNU GPL v3](LICENSE): anyone can use, change and share it, and shared versions must stay open too. Bundled fonts and libraries are listed in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).
+Vinylight is free software under the [GNU GPL v3](LICENSE): anyone can use, change and share it, and shared versions must stay open too. Bundled fonts, symbols and libraries are listed in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).
 
 Vinylight is not affiliated with or endorsed by Spotify, LRCLIB or the AMLL project. Lyrics belong to their owners and are not included in this repository.
 

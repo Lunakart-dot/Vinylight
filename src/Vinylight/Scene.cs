@@ -24,13 +24,15 @@ public sealed class Scene
     public Color B { get; private set; }
     /// <summary>The first colour of the cover, also when the user has picked other colours.</summary>
     public Color Album { get; set; }
+    /// <summary>The second colour of the cover.</summary>
+    public Color Album2 { get; set; }
     /// <summary>The loudness from low to high notes, each 0 to 1.</summary>
     public IReadOnlyList<float> Bands { get; set; } = new float[Spectrum.Bands];
 
     public Scene()
     {
         SetColours(Palette.Neutral);
-        Album = A;
+        (Album, Album2) = (A, B);
         Art = PlaceholderArt(A, B);
     }
 

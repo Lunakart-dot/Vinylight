@@ -157,6 +157,7 @@ public sealed class MainWindow : Window
     [
         Row("Show lyrics on the desktop", "Shortcut: Ctrl+Alt+L", new Switch("Show lyrics on the desktop", _settings.ShowLyrics, v => Apply(() => _settings.ShowLyrics = v))),
         Row("Style", "How the words look on the desktop and in full screen.", Pick("Style", Styles.All, v => v.ToString(), _settings.Style, v => _settings.Style = v)),
+        Row("Symbols next to words", "Small pictures for words like love, night or city, in the colours of the album cover.", new Switch("Symbols next to words", _settings.Symbols, v => Apply(() => _settings.Symbols = v))),
         Row("Date and clock", "Above the lyrics.", new Switch("Date and clock", _settings.Clock, v => Apply(() => _settings.Clock = v))),
         Row("Mix styles in full screen", "Changes to another style every few lines.", new Switch("Mix styles", _settings.Mix, v => Apply(() => _settings.Mix = v))),
         Row("Position on the desktop", "", Pick("Position", Enum.GetValues<Anchor>(), AnchorName, _settings.Anchor, v => _settings.Anchor = v)),

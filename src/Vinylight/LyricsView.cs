@@ -219,7 +219,7 @@ public sealed partial class LyricsView(Scene scene) : FrameworkElement
         double width = 0;
         for (int i = 0; i < words.Count; i++)
         {
-            width += TextLayout.Format(words[i].Text, Face.Bold, font, Dpi).WidthIncludingTrailingWhitespace;
+            width += TextLayout.Lead(words[i], Face.Bold, font) + TextLayout.Format(words[i].Text, Face.Bold, font, Dpi).WidthIncludingTrailingWhitespace;
             if (width > maxWidth - font && i > 0) return [.. words.Take(i - 1), words[i - 1] with { Text = words[i - 1].Text.TrimEnd() + "…" }];
         }
         return words;
@@ -247,7 +247,7 @@ public sealed partial class LyricsView(Scene scene) : FrameworkElement
             dc.PushOpacity(alpha);
             if (rank == 0) dc.PushTransform(new ScaleTransform(0.86 + 0.14 * shown, 0.86 + 0.14 * shown, right ? box.Right : box.Left, box.Bottom));
             dc.DrawGeometry(Draw.Solid(Draw.Fade(fill, 0.96)), Draw.Frozen(new Pen(Draw.Solid(Color.FromArgb(28, 255, 255, 255)), 1)), Draw.Box(box, round, round, right ? tail : round, right ? round : tail));
-            DrawWords(dc, text, box.Left + padX, box.Top + padY, rank == 0 ? _time : double.MaxValue, _ => ink, 0.42);
+            DrawWords(dc, text, box.Left + padX, box.Top + padY, rank == 0 ? _time : double.MaxValue, _ => ink, 0.42, fill);
             if (rank == 0) dc.Pop();
             dc.Pop();
             bottom -= h + gap;
@@ -290,7 +290,7 @@ public sealed partial class LyricsView(Scene scene) : FrameworkElement
         text.Sung ??= Picture(text, d =>
         {
             Halo(d, text, colour, 0.5);
-            d.DrawGeometry(Draw.Solid(colour), null, text.Outline);
+            Words(d, text, double.MaxValue, _ => colour, 1, Backdrop);
         });
         dc.PushOpacity(0.25 + 0.75 * pop);
         dc.PushTransform(new RotateTransform((seed % 4) switch { 0 => -4, 1 => 2.5, 2 => -1.5, _ => 4 }, cx, cy));
@@ -370,7 +370,7 @@ public sealed partial class LyricsView(Scene scene) : FrameworkElement
         var box = new Rect(area.Left + (area.Width - w) / 2, area.Top + (area.Height - h) / 2, w, h);
         dc.DrawRoundedRectangle(Draw.Solid(Color.FromArgb(235, 14, 12, 18)), Draw.Frozen(new Pen(Draw.Solid(Color.FromArgb(45, 255, 255, 255)), 1)), box, h / 2, h / 2);
         DrawRoundCover(dc, new Point(box.Left + pad + cover / 2, box.Top + h / 2), cover / 2);
-        DrawWords(dc, text, box.Left + cover + 2.4 * pad, box.Top + (h - text.Size.Height) / 2, _time, _ => Colors.White, 0.42);
+        DrawWords(dc, text, box.Left + cover + 2.4 * pad, box.Top + (h - text.Size.Height) / 2, _time, _ => Colors.White, 0.42, Colors.Black);
     }
 
     /// <summary>The record on the left, turning, with the album cover as its label. Returns the room left for the words.</summary>
@@ -559,12 +559,14 @@ public sealed partial class LyricsView(Scene scene) : FrameworkElement
         var visual = new ContainerVisual();
         visual.Children.Add(Draw.Blurred(p.Shape, colour, text.Font * 0.1, text.Font * 0.7, 0.75, offset));
         visual.Children.Add(Draw.Blurred(p.Shape, colour, text.Font * 0.05, text.Font * 0.16, 0.9, offset));
+        if (p.Symbol is { } symbol) visual.Children.Add(Draw.Blurred(symbol, SymbolColours(Backdrop).A, text.Font * 0.05, text.Font * 0.5, 0.7, offset));
         var core = new DrawingVisual();
         using (var dc = core.RenderOpen())
         {
             dc.PushTransform(new TranslateTransform(offset.X, offset.Y));
             var light = Draw.Solid(Draw.Mix(colour, Colors.White, 0.82));
             dc.DrawGeometry(light, Draw.RoundPen(Draw.Solid(Draw.Mix(colour, Colors.White, 0.45)), tube * 0.6), p.Shape);
+            DrawSymbol(dc, p, 1, Backdrop);
         }
         visual.Children.Add(core);
         return Draw.Render(visual, new Size(p.Width + 2 * text.Margin, text.Size.Height + 2 * text.Margin), Dpi);
@@ -585,31 +587,58 @@ public sealed partial class LyricsView(Scene scene) : FrameworkElement
         DrawWords(dc, text, x, y, time, _ => _ink, _fullScreen ? 0.26 : 0.45);
     }
 
-    private void DrawWords(DrawingContext dc, TextLayout text, double x, double y, double time, Func<int, Color> colour, double unsungAlpha)
+    private void DrawWords(DrawingContext dc, TextLayout text, double x, double y, double time, Func<int, Color> colour, double unsungAlpha, Color? behind = null)
     {
+        Color back = behind ?? Backdrop;
         if (text.Pieces.Count == 0) return;
-        if (time <= text.Pieces[0].Start) dc.DrawImage(text.Unsung ??= Picture(text, d => Words(d, text, double.MinValue, colour, unsungAlpha)), Moved(text, x, y));
-        else if (time >= text.Pieces[^1].End) dc.DrawImage(text.Sung ??= Picture(text, d => Words(d, text, double.MaxValue, colour, unsungAlpha)), Moved(text, x, y));
+        if (time <= text.Pieces[0].Start) dc.DrawImage(text.Unsung ??= Picture(text, d => Words(d, text, double.MinValue, colour, unsungAlpha, back)), Moved(text, x, y));
+        else if (time >= text.Pieces[^1].End) dc.DrawImage(text.Sung ??= Picture(text, d => Words(d, text, double.MaxValue, colour, unsungAlpha, back)), Moved(text, x, y));
         else
         {
             dc.PushTransform(new TranslateTransform(x, y));
-            Words(dc, text, time, colour, unsungAlpha);
+            Words(dc, text, time, colour, unsungAlpha, back);
             dc.Pop();
         }
     }
 
-    private static void Words(DrawingContext dc, TextLayout text, double time, Func<int, Color> colour, double unsungAlpha)
+    private void Words(DrawingContext dc, TextLayout text, double time, Func<int, Color> colour, double unsungAlpha, Color behind)
     {
         foreach (var p in text.Pieces)
         {
             Color c = colour(p.Row);
             double progress = time >= p.End ? 1 : time <= p.Start ? 0 : (time - p.Start) / Math.Max(0.01, p.End - p.Start);
+            // The symbol lights up as a whole just before the colour runs through the word. Its colours are darker than the words, so it waits a bit brighter.
+            double faint = Math.Max(0.42, unsungAlpha);
+            DrawSymbol(dc, p, faint + (1 - faint) * Math.Min(1, progress * 4), behind);
             if (progress >= 1) { dc.DrawGeometry(Draw.Solid(c), null, p.Shape); continue; }
             if (progress <= 0) { dc.DrawGeometry(Draw.Solid(Draw.Fade(c, unsungAlpha)), null, p.Shape); continue; }
             // The colour fades out over a short distance, which gives the moving edge a soft front.
-            double soft = text.Font * 0.28, x = p.X + (p.Width + soft) * progress;
+            double soft = text.Font * 0.28, x = p.X + p.Lead + (p.Width - p.Lead + soft) * progress;
             dc.DrawGeometry(Draw.Frozen(new LinearGradientBrush(c, Draw.Fade(c, unsungAlpha), new Point(x - soft, 0), new Point(x, 0)) { MappingMode = BrushMappingMode.Absolute }), null, p.Shape);
         }
+    }
+
+    /// <summary>Roughly what is behind the words. Dark words are only used on a light background.</summary>
+    private Color Backdrop => Draw.Luminance(_ink) < 0.5 ? Colors.White : Colors.Black;
+
+    /// <summary>The two colours of the album cover, moved away from the background until they stand out from it.</summary>
+    private (Color A, Color B) SymbolColours(Color behind)
+    {
+        double back = Draw.Luminance(behind);
+        Color far = back > 0.5 ? Color.FromRgb(12, 10, 18) : Colors.White;
+        Color Clear(Color c)
+        {
+            for (int i = 0; i < 12 && Math.Abs(Draw.Luminance(c) - back) < 0.38; i++) c = Draw.Mix(c, far, 0.12);
+            return c;
+        }
+        return (Clear(scene.Album), Clear(scene.Album2));
+    }
+
+    private void DrawSymbol(DrawingContext dc, Piece p, double alpha, Color behind)
+    {
+        if (p.Symbol is not { } shape) return;
+        var (a, b) = SymbolColours(behind);
+        dc.DrawGeometry(Draw.Frozen(new LinearGradientBrush(a, b, new Point(0.1, 0), new Point(0.9, 1)) { Opacity = Math.Clamp(alpha, 0, 1) }), null, shape);
     }
 
     private void DrawRoundCover(DrawingContext dc, Point c, double r) =>
