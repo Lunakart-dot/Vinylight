@@ -14,6 +14,12 @@ public sealed class Scene
     public string Title { get; set; } = "";
     public string Artist { get; set; } = "";
     public BitmapSource Art { get; set; }
+    /// <summary>The cover as a misprint, only while it glitches.</summary>
+    public BitmapSource? Glitched { get; set; }
+    /// <summary>The user's logo the way it looks right now, or null without one.</summary>
+    public BitmapSource? Logo { get; set; }
+    /// <summary>0, or a new number for each picture of a glitch.</summary>
+    public int GlitchSeed { get; set; }
     public Color A { get; private set; }
     public Color B { get; private set; }
     /// <summary>The first colour of the cover, also when the user has picked other colours.</summary>

@@ -19,6 +19,7 @@ Play a song in Spotify and its lyrics light up word by word on your desktop or i
 - **A live background** in the colours of the cover, behind your icons and apps. Your real wallpaper is never changed.
 - **A player window** with the album cover, big or small, and all the media buttons.
 - **An edge glow** that pulses to the beat and travels around your screen.
+- **A comic-style glitch** for the cover, the lyrics and your own logo, if you turn it on.
 - **Song controls** that slide in when the song changes.
 - **A music widget** for your desktop that you can drag anywhere and turn to any angle.
 
@@ -27,8 +28,8 @@ Play a song in Spotify and its lyrics light up word by word on your desktop or i
 | ![The player window with a big album cover and media buttons](docs/player.png) | ![The player window with a small framed cover](docs/player-small.png) | ![Stars style: each word is a star, joined by lines](docs/stars.png) |
 | **Wave** | **Vinyl** | **Neon** |
 | ![Wave style: a round cover in a ring that moves with the sound](docs/wave.png) | ![Vinyl style: a turning record beside the lyrics](docs/vinyl.png) | ![Neon style: glowing sign text](docs/neon.png) |
-| **Thread** | **Poster** | **Flash** |
-| ![Thread style: lyrics as chat bubbles](docs/thread.png) | ![Poster style: stacked bold capitals](docs/poster.png) | ![Flash style: one big word at a time](docs/flash.png) |
+| **Glitch on the cover** | **Glitch on the lyrics** | **Thread** |
+| ![The glitch on the album cover, with jumping slices and print dots](docs/glitch-cover.png) | ![The glitch on full screen lyrics and a logo](docs/glitch-lyrics.png) | ![Thread style: lyrics as chat bubbles](docs/thread.png) |
 
 ## Install
 
@@ -48,6 +49,8 @@ You need a 64-bit PC with Windows 10 (1809 or later) or Windows 11. To remove th
 **Halo:** the edge glow can travel around the screen, clockwise or anticlockwise, and gets brighter with the beat.
 
 **Background:** fills the whole desktop behind your icons and apps: the blurred cover, preset colours, your own hex code, a picture from your PC, or your normal wallpaper. Your real wallpaper is never changed. **Neon colours** colour the edge glow and the coloured text. They follow the album cover unless you pick a preset or your own hex codes.
+
+**Glitch:** short misprints like in a comic film, with split colours, jumping slices and print dots. It is off until you choose Soft or Strong. It works on the album cover, the lyrics and a logo or picture of your own, which can sit on the desktop or behind the full screen lyrics. It moves quickly, so leave it off if flickering bothers you.
 
 **Song controls:** a small card with the cover, shuffle, previous, play, next, repeat and a timeline you can drag. It slides in when the song changes. Click the icon next to the clock to open it at any time, or double-click the icon for the player.
 

@@ -210,10 +210,11 @@ internal sealed class SongPanel : Grid
         bool song = player.HasTrack;
         _title.Text = song ? _scene.Title : "Nothing is playing";
         _artist.Text = song ? _scene.Artist : "Play a song in Spotify";
-        if (_art != _scene.Art)
+        var art = _scene.Glitched ?? _scene.Art;
+        if (_art != art)
         {
-            _art = _scene.Art;
-            _cover.Background = Draw.Frozen(new ImageBrush(_scene.Art) { Stretch = Stretch.UniformToFill });
+            _art = art;
+            _cover.Background = Draw.Frozen(new ImageBrush(art) { Stretch = Stretch.UniformToFill });
         }
         _half?.Refresh();
         _play.Icon = song && clock.Playing ? Icons.Pause : Icons.Play;

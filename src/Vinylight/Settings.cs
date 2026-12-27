@@ -1,6 +1,7 @@
 using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Vinylight.Core;
 
 namespace Vinylight;
 
@@ -18,6 +19,8 @@ public sealed class Settings
     public static readonly string DataFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Vinylight");
     /// <summary>The app's own copy of the background picture, so the original can be moved or deleted.</summary>
     public static readonly string PicturePath = Path.Combine(DataFolder, "background-picture");
+    /// <summary>The app's own copy of the logo.</summary>
+    public static readonly string LogoPath = Path.Combine(DataFolder, "logo-picture");
     private static readonly string FilePath = Path.Combine(DataFolder, "settings.json");
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true, Converters = { new JsonStringEnumConverter() } };
 
@@ -75,6 +78,18 @@ public sealed class Settings
     public double GlowTail { get; set; } = 0.55;
     /// <summary>1 is the normal width.</summary>
     public double GlowWidth { get; set; } = 1;
+    /// <summary>Short misprints like in a comic film: split colours, jumping slices and dots.</summary>
+    public GlitchMode Glitch { get; set; } = GlitchMode.Off;
+    public bool GlitchCover { get; set; } = true;
+    public bool GlitchLyrics { get; set; } = true;
+    /// <summary>The user's own logo as a widget on the desktop.</summary>
+    public bool Logo { get; set; }
+    /// <summary>The logo behind the lyrics in full screen.</summary>
+    public bool LogoInFullScreen { get; set; }
+    public double LogoScale { get; set; } = 1;
+    public double LogoAngle { get; set; }
+    public double LogoX { get; set; } = 0.5;
+    public double LogoY { get; set; } = 0.2;
     /// <summary>Device name of the screen to use, or empty for the main one.</summary>
     public string Screen { get; set; } = "";
 

@@ -271,6 +271,53 @@ public class LookTests
     }
 }
 
+public class GlitchTests
+{
+    [Theory]
+    [InlineData(GlitchMode.Soft)]
+    [InlineData(GlitchMode.Strong)]
+    public void Bursts_are_short_with_a_pause_between_them(GlitchMode mode)
+    {
+        var clock = new GlitchClock(3);
+        int bursts = 0;
+        double began = -10, ended = -10;
+        int before = 0;
+        for (double t = 0; t < 120; t += 0.03)
+        {
+            int now = clock.Update(t, 0, true, mode);
+            if (now != 0 && before == 0) { bursts++; Assert.True(t - ended > 1); began = t; }
+            if (now == 0 && before != 0) { ended = t; Assert.True(t - began < 0.55); }
+            before = now;
+        }
+        Assert.InRange(bursts, 15, 90);
+    }
+
+    [Fact]
+    public void Nothing_happens_when_off_or_paused()
+    {
+        var clock = new GlitchClock(3);
+        for (double t = 0; t < 30; t += 0.03)
+        {
+            Assert.Equal(0, clock.Update(t, 1, true, GlitchMode.Off));
+            Assert.Equal(0, clock.Update(t, 1, false, GlitchMode.Strong));
+        }
+    }
+
+    [Fact]
+    public void Paint_keeps_an_opaque_picture_opaque_and_an_empty_one_empty()
+    {
+        const int w = 60, h = 40;
+        var from = new byte[w * h * 4];
+        var to = new byte[from.Length];
+        GlitchPaint.Paint(from, to, w, h, 5, 1);
+        Assert.All(to, b => Assert.Equal(0, b));
+        for (int i = 0; i < from.Length; i++) from[i] = i % 4 == 3 ? (byte)255 : (byte)(i * 7);
+        GlitchPaint.Paint(from, to, w, h, 5, 1);
+        for (int i = 3; i < to.Length; i += 4) Assert.Equal(255, to[i]);
+        Assert.NotEqual(from, to);
+    }
+}
+
 public sealed class ServiceTests : IDisposable
 {
     private readonly string _dir = Directory.CreateTempSubdirectory().FullName;

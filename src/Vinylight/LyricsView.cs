@@ -24,6 +24,11 @@ public sealed partial class LyricsView(Scene scene) : FrameworkElement
     private TextAlign _align;
     private double _font = 40, _progress;
     private Color _ink = Colors.White;
+    private GlitchMode _glitch;
+    private bool _logo;
+    private int _seed;
+    /// <summary>The words as they were when the glitch began.</summary>
+    private GlitchPicture? _shot;
 
     private double Dpi => VisualTreeHelper.GetDpi(this).PixelsPerDip;
     /// <summary>True while the bars around the cover need the sound.</summary>
@@ -35,6 +40,7 @@ public sealed partial class LyricsView(Scene scene) : FrameworkElement
     {
         (_chosen, _align, _font, _fullScreen, _mix) = (s.Style, s.Align, font, fullScreen, s.Mix);
         _clock = s.Clock;
+        (_glitch, _logo) = (s.GlitchLyrics ? s.Glitch : GlitchMode.Off, fullScreen && s.LogoInFullScreen);
         _ink = HexColour.TryParse(s.TextColour, out var c) ? Color.FromRgb(c.R, c.G, c.B) : lightBackground ? Color.FromRgb(18, 18, 26) : Colors.White;
         Refresh();
     }
@@ -44,6 +50,7 @@ public sealed partial class LyricsView(Scene scene) : FrameworkElement
     {
         _layouts.Clear();
         _images.Clear();
+        _shot = null;
         (_sky, _oldSky) = (null, null);
         _dirty = true;
     }
@@ -79,6 +86,7 @@ public sealed partial class LyricsView(Scene scene) : FrameworkElement
         if (Current == LyricStyle.Vinyl && playing) { _spin = (_spin + dt * 70) % 360; moving = true; }
         // The bars also need a moment to sink when the music stops.
         if (Current == LyricStyle.Wave) moving |= playing || scene.Bands.Any(b => b > 0.01f);
+        if (_seed != scene.GlitchSeed) { _seed = scene.GlitchSeed; moving |= _glitch != GlitchMode.Off || _logo; }
         if (_clock && ClockText() != _clockText) { _clockText = ClockText(); moving = true; }
         if (Current == LyricStyle.Stars) moving |= Now.Seconds - _skySince < SkyFade + 0.1;
 
@@ -105,6 +113,36 @@ public sealed partial class LyricsView(Scene scene) : FrameworkElement
     {
         if (_opacity <= 0 || ActualWidth < 10) return;
         dc.PushOpacity(_opacity);
+        if (_logo && scene.Logo is { } logo)
+        {
+            // Not too bright, so that the words in front stay readable.
+            double k = Math.Min(ActualHeight * 0.78 / logo.PixelHeight, ActualWidth * 0.7 / logo.PixelWidth), w = logo.PixelWidth * k, h = logo.PixelHeight * k;
+            dc.PushOpacity(0.5);
+            dc.DrawImage(logo, new Rect((ActualWidth - w) / 2, (ActualHeight - h) / 2, w, h));
+            dc.Pop();
+        }
+        if (_seed == 0 || _glitch == GlitchMode.Off)
+        {
+            _shot = null;
+            DrawAll(dc);
+        }
+        else
+        {
+            if (_shot is null)
+            {
+                var visual = new DrawingVisual();
+                using (var d = visual.RenderOpen()) DrawAll(d);
+                // On very large screens the short glitch is a little less sharp, which keeps it quick.
+                double sharp = Math.Min(Dpi, Math.Sqrt(1_600_000 / (ActualWidth * ActualHeight)));
+                _shot = new(Draw.Render(visual, RenderSize, sharp));
+            }
+            dc.DrawImage(_shot.Paint(_seed, _glitch), new Rect(RenderSize));
+        }
+        dc.Pop();
+    }
+
+    private void DrawAll(DrawingContext dc)
+    {
         var area = new Rect(0, 0, ActualWidth, ActualHeight);
         bool message = _message is not null && Now.Seconds < _messageUntil + 0.4;
         var style = Current;
@@ -148,7 +186,6 @@ public sealed partial class LyricsView(Scene scene) : FrameworkElement
             }
             dc.Pop();
         }
-        dc.Pop();
     }
 
     // ---- Styles ----

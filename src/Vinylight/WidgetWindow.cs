@@ -9,7 +9,7 @@ using Vinylight.Core;
 
 namespace Vinylight;
 
-/// <summary>A small music player that lives on the desktop, behind other apps. It can be dragged anywhere and turned to any angle.</summary>
+/// <summary>A small music player, or the user's logo, that lives on the desktop, behind other apps. It can be dragged anywhere and turned to any angle.</summary>
 public sealed class WidgetWindow : Window
 {
     private const double Round = 22, DragStart = 4, HandleSide = 22;
@@ -20,9 +20,11 @@ public sealed class WidgetWindow : Window
     private readonly RotateTransform _turn = new();
     private readonly Border _handle = new() { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Cursor = Cursors.Hand, Visibility = Visibility.Hidden };
     private SongPanel? _panel;
+    /// <summary>Set when this widget shows the logo instead of the music.</summary>
+    private readonly Image? _logo;
     private double _scale;
     private WidgetLook? _look;
-    private double Side => _look switch { WidgetLook.Cover => 250, WidgetLook.SmallCover => 230, WidgetLook.Songs => 286, _ => 176 };
+    private double Side => _logo is not null ? 260 : _look switch { WidgetLook.Cover => 250, WidgetLook.SmallCover => 230, WidgetLook.Songs => 286, _ => 176 };
     private nint _hwnd;
     private System.Drawing.Rectangle _screen, _area;
     /// <summary>Where the widget is when it is not turned. The window is larger by _pad on each side, so that a turned widget fits.</summary>
@@ -32,16 +34,17 @@ public sealed class WidgetWindow : Window
     private (double Mouse, double Angle)? _turning;
     private bool _moved;
 
-    public WidgetWindow(Scene scene, AppActions app)
+    public WidgetWindow(Scene scene, AppActions app, bool logo = false)
     {
         (_scene, _app) = (scene, app);
+        if (logo) _logo = new Image { Stretch = Stretch.Uniform };
         WindowStyle = WindowStyle.None;
         AllowsTransparency = true;
         Background = Brushes.Transparent;
         ResizeMode = ResizeMode.NoResize;
         ShowInTaskbar = false;
         ShowActivated = false;
-        Title = "Vinylight music widget";
+        Title = logo ? "Vinylight logo" : "Vinylight music widget";
         _body.RenderTransform = _turn;
         _body.Children.Add(_tint);
         _body.Children.Add(_handle);
@@ -60,7 +63,7 @@ public sealed class WidgetWindow : Window
         }
         Item("Open Vinylight", app.OpenWindow);
         Item("Straighten", () => { Turn(0); Keep(); });
-        Item("Close widget", () => { app.Settings.Widget = false; app.Changed(); });
+        Item(logo ? "Close logo" : "Close widget", () => { if (logo) app.Settings.Logo = false; else app.Settings.Widget = false; app.Changed(); });
     }
 
     private void HideHandle() { if (!IsMouseOver && !ContextMenu.IsOpen && _turning is null) _handle.Visibility = Visibility.Hidden; }
@@ -75,17 +78,18 @@ public sealed class WidgetWindow : Window
 
     public void Configure(Settings s, System.Windows.Forms.Screen screen)
     {
-        if (!s.Widget) { if (IsVisible) Hide(); return; }
+        if (!(_logo is null ? s.Widget : s.Logo && _scene.Logo is not null)) { if (IsVisible) Hide(); return; }
         new WindowInteropHelper(this).EnsureHandle();
         (_screen, _area) = (screen.Bounds, screen.WorkingArea);
-        if (_panel is null || _scale != s.WidgetScale || _look != s.WidgetLook)
+        double scale = _logo is null ? s.WidgetScale : s.LogoScale;
+        if (_tint.Child is null || _scale != scale || _look != s.WidgetLook)
         {
-            (_scale, _look) = (s.WidgetScale, s.WidgetLook);
-            _panel = new SongPanel(_scene, _app.Player, _scale, _look switch
+            (_scale, _look) = (scale, s.WidgetLook);
+            if (_logo is null) _panel = new SongPanel(_scene, _app.Player, _scale, _look switch
             {
                 WidgetLook.Cover => PanelLook.Cover, WidgetLook.SmallCover => PanelLook.SmallCover, WidgetLook.Songs => PanelLook.Songs, _ => PanelLook.Square,
             });
-            _tint.Child = _panel;
+            _tint.Child = (UIElement?)_logo ?? _panel;
             _tint.CornerRadius = new CornerRadius(Round * _scale);
             _body.Width = _body.Height = Side * _scale;
             // The turn button sits on the middle of the rounded corner.
@@ -99,16 +103,17 @@ public sealed class WidgetWindow : Window
             double dpi = VisualTreeHelper.GetDpi(this).DpiScaleY;
             _side = (int)(Side * _scale * dpi);
             _pad = (int)Math.Ceiling(_side * (Math.Sqrt(2) - 1) / 2 + 4 * _scale * dpi);
-            _turn.Angle = s.WidgetAngle;
+            var (x, y, angle) = _logo is null ? (s.WidgetX, s.WidgetY, s.WidgetAngle) : (s.LogoX, s.LogoY, s.LogoAngle);
+            _turn.Angle = angle;
             var free = Free();
-            _x = free.X + (int)(free.Width * Math.Clamp(s.WidgetX, 0, 1));
-            _y = free.Y + (int)(free.Height * Math.Clamp(s.WidgetY, 0, 1));
+            _x = free.X + (int)(free.Width * Math.Clamp(x, 0, 1));
+            _y = free.Y + (int)(free.Height * Math.Clamp(y, 0, 1));
             Native.SetWindowPos(_hwnd, 0, _x - _pad, _y - _pad, _side + 2 * _pad, _side + 2 * _pad, Native.SwpNoActivate | Native.SwpNoZOrder);
             ShapeGlass(dpi);
         }
         Paint(s);
-        _panel.Refresh();
         if (!IsVisible) Show();
+        Refresh();
     }
 
     /// <summary>All the places for the widget's corner that keep it on the screen, also when it is turned.</summary>
@@ -129,7 +134,12 @@ public sealed class WidgetWindow : Window
     }
 
     public void Place(bool front) { if (IsVisible) Native.Place(_hwnd, front); }
-    public void Refresh() { if (IsVisible) _panel?.Refresh(); }
+    public void Refresh()
+    {
+        if (!IsVisible) return;
+        _panel?.Refresh();
+        if (_logo is not null) _logo.Source = _scene.Logo;
+    }
 
     /// <summary>
     /// Draws the glass: a blurred copy of the desktop behind the widget with a colour over it. Only the desktop can be behind it,
@@ -144,15 +154,15 @@ public sealed class WidgetWindow : Window
         _drawn = key;
 
         var behind = Behind(_scene.Desktop(s.Background), s.WidgetBlur);
-        // Half a cover stands free on the desktop, without a card behind it.
-        bool card = _look != WidgetLook.Songs;
+        // Half a cover and the logo stand free on the desktop, without a card behind them.
+        bool card = _logo is null && _look != WidgetLook.Songs;
         _glass.Background = card && s.WidgetBlur > 0 ? Draw.Frozen(new ImageBrush(behind) { Stretch = Stretch.Fill }) : null;
         // At least a trace of colour, because Windows lets clicks fall through where a window is fully clear.
         _tint.Background = Draw.Solid(Draw.Fade(tint, card ? Math.Max(0.01, s.WidgetOpacity) : 0.01));
         double light = card ? Draw.Luminance(tint) * s.WidgetOpacity + Brightness(behind) * (1 - s.WidgetOpacity) : Brightness(behind);
         Color ink = light > 0.58 ? Color.FromRgb(38, 28, 40) : Colors.White;
         _tint.BorderBrush = Draw.Solid(Draw.Fade(light > 0.58 ? Colors.White : ink, card ? light > 0.58 ? 0.5 : 0.14 : 0));
-        _panel!.SetInk(ink);
+        _panel?.SetInk(ink);
         _handle.Background = Draw.Solid(ink);
         _handle.Child = new Icon(Icons.Turn, HandleSide * 0.6 * _scale, Draw.Solid(ink == Colors.White ? Color.FromRgb(38, 28, 40) : Colors.White)) { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
     }
@@ -255,9 +265,9 @@ public sealed class WidgetWindow : Window
     private void Keep()
     {
         var (s, free) = (_app.Settings, Free());
-        s.WidgetAngle = _turn.Angle;
-        s.WidgetX = Math.Clamp((_x - free.X) / (double)free.Width, 0, 1);
-        s.WidgetY = Math.Clamp((_y - free.Y) / (double)free.Height, 0, 1);
+        double x = Math.Clamp((_x - free.X) / (double)free.Width, 0, 1), y = Math.Clamp((_y - free.Y) / (double)free.Height, 0, 1);
+        if (_logo is null) (s.WidgetX, s.WidgetY, s.WidgetAngle) = (x, y, _turn.Angle);
+        else (s.LogoX, s.LogoY, s.LogoAngle) = (x, y, _turn.Angle);
         _app.Changed();
     }
 }

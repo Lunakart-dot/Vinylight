@@ -21,7 +21,11 @@ public sealed class App : Application
     private readonly LyricsWindow _window;
     private readonly StageWindow _stage;
     private readonly FlyoutWindow _flyout;
-    private readonly WidgetWindow _widget;
+    private readonly WidgetWindow _widget, _logo;
+    private readonly GlitchClock _glitchClock = new(Environment.TickCount);
+    private (object Of, GlitchPicture Picture)? _coverGlitch;
+    private GlitchPicture? _logoGlitch;
+    private DateTime _logoTime;
     private PlayerWindow? _playerWindow;
     private readonly DesktopProbe _desktop = new();
     // Made when it is opened and dropped when it is closed, because it takes far more memory than the rest.
@@ -84,6 +88,7 @@ public sealed class App : Application
         _flyout = new FlyoutWindow(_scene, _app.Player);
         _wallpaper = new Wallpaper(_scene);
         _widget = new WidgetWindow(_scene, _app);
+        _logo = new WidgetWindow(_scene, _app, logo: true);
     }
 
     protected override void OnStartup(StartupEventArgs e)
@@ -154,6 +159,7 @@ public sealed class App : Application
     private void PlaceOnDesktop()
     {
         _widget.Place(_desktop.Shown);
+        _logo.Place(_desktop.Shown);
         _window.Place(_desktop.Shown || _settings.LyricsOnTop);
         _wallpaper.KeepBehind();
     }
@@ -298,6 +304,9 @@ public sealed class App : Application
         bool recent = _player.HasTrack && now - _lastPlaying < HideAfterPause;
 
         _scene.Bands = _player is DemoPlayer demo ? demo.Bands(now) : _beat.Bands;
+        double pulse = _player is DemoPlayer ? Math.Exp(-(now % 0.5) * 6) : _beat.Level;
+        int glitch = _glitchClock.Update(now, pulse, active, _settings.Glitch);
+        if (glitch != _scene.GlitchSeed) { _scene.GlitchSeed = glitch; ShowGlitch(); }
         double time = _player.Clock.PositionAt(now) + _settings.OffsetMs / 1000.0;
         double length = _player.Clock.Duration;
         bool draw = _window.View.Advance(time, length, !_stageOpen && _settings.ShowLyrics && recent, active, dt);
@@ -305,7 +314,6 @@ public sealed class App : Application
         else if (!draw && _window.IsVisible) _window.Hide();
         if (_stageOpen) _stage.View.Advance(time, length, _player.HasTrack, active, dt);
 
-        double pulse = _player is DemoPlayer ? Math.Exp(-(now % 0.5) * 6) : _beat.Level;
         double level = _settings.Glow switch
         {
             // The halo needs more light than a glow all around, or its tail would vanish between two beats.
@@ -315,6 +323,32 @@ public sealed class App : Application
         };
         _flyout.Advance(dt);
         _glow.Render(level * _settings.GlowStrength, _settings.Glow != GlowMode.Off && recent, dt);
+    }
+
+    /// <summary>Draws the cover and the logo for this moment of a glitch, or puts them back to normal.</summary>
+    private void ShowGlitch()
+    {
+        int seed = _scene.GlitchSeed;
+        _scene.Glitched = null;
+        if (seed != 0 && _settings.GlitchCover && (_widget.IsVisible || _playerWindow is { IsVisible: true }))
+        {
+            if (_coverGlitch?.Of != _scene.Art) _coverGlitch = (_scene.Art, GlitchPicture.Of(_scene.Art, 640));
+            _scene.Glitched = _coverGlitch!.Value.Picture.Paint(seed, _settings.Glitch);
+        }
+        _scene.Logo = _settings.Glitch == GlitchMode.Off ? _logoGlitch?.Plain : seed == 0 ? _logoGlitch?.Split() : _logoGlitch?.Paint(seed, _settings.Glitch);
+        _widget.Refresh();
+        _logo.Refresh();
+        _playerWindow?.Refresh();
+    }
+
+    private void LoadLogo()
+    {
+        if (!_settings.Logo && !_settings.LogoInFullScreen) { (_logoGlitch, _logoTime) = (null, default); return; }
+        var time = System.IO.File.GetLastWriteTimeUtc(Settings.LogoPath);
+        if (time == _logoTime) return;
+        _logoTime = time;
+        try { _logoGlitch = GlitchPicture.Of(Scene.ReadPicture(Settings.LogoPath, 0), 560, room: 0.09); }
+        catch (Exception e) { _logoGlitch = null; Log.Write($"Could not open the logo: {e.Message}"); }
     }
 
     private void Upkeep()
@@ -337,6 +371,9 @@ public sealed class App : Application
         _window.Configure(_settings, screen.WorkingArea);
         _flyout.Configure(_settings, screen.WorkingArea);
         _widget.Configure(_settings, screen);
+        LoadLogo();
+        ShowGlitch();
+        _logo.Configure(_settings, screen);
         PlaceOnDesktop();
         _stage.Configure(_settings, screen.Bounds);
         ApplyColours();

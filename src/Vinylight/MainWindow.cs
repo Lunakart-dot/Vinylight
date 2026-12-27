@@ -84,7 +84,7 @@ public sealed class MainWindow : Window
         _pages =
         [
             ("Now playing", Icons.Note, NowPlaying), ("Lyrics", Icons.Text, Lyrics), ("Background", Icons.Picture, BackgroundPage),
-            ("Edge glow", Icons.Glow, Glow), ("Song controls", Icons.Buttons, SongControls), ("Music widget", Icons.Widget, Widget), ("General", Icons.Settings, General),
+            ("Edge glow", Icons.Glow, Glow), ("Glitch", Icons.Glitch, GlitchPage), ("Song controls", Icons.Buttons, SongControls), ("Music widget", Icons.Widget, Widget), ("General", Icons.Settings, General),
         ];
         foreach (var (name, icon, _) in _pages)
         {
@@ -214,7 +214,7 @@ public sealed class MainWindow : Window
         [
             Note("Fills your whole desktop, behind your icons and apps. Full screen uses it too."),
             Choice("Album cover", "The cover of the song, blurred. It changes with each song.", _settings.Background is "Haze" or "Auto", () => Set("Haze")),
-            Choice("Your own picture", "Pick a photo from this computer.", _settings.Background == "Picture", () => { if (ChoosePicture()) Set("Picture"); }),
+            Choice("Your own picture", "Pick a photo from this computer.", _settings.Background == "Picture", () => { if (ChoosePicture("Choose a background picture", Settings.PicturePath)) Set("Picture"); }),
             Choice("Your normal wallpaper", "Leaves the desktop as it is.", _settings.Background == "None", () => Set("None")),
             Card(new StackPanel { Children = { Ui.Text("Colours", 14), colours } }),
             Row("Your own colour", "A hex code such as #26282D", Hex(own ? HexColour.Format(c) : "", own, Set)),
@@ -238,6 +238,32 @@ public sealed class MainWindow : Window
             } : [],
             Choice("Colours from the album cover", "They change with each song.", HexColour.ParsePair(_settings.NeonColours) is null, () => Set("")),
             .. PairColours(_settings.NeonColours, Set),
+        ];
+    }
+
+    private UIElement[] GlitchPage()
+    {
+        bool has = File.Exists(Settings.LogoPath);
+        void Choose()
+        {
+            if (!ChoosePicture("Choose a logo or picture", Settings.LogoPath)) return;
+            Apply(() => (_settings.Logo, _settings.LogoInFullScreen) = (true, true));
+            ShowPage();
+        }
+        return
+        [
+            Note("Short misprints like in a comic film: the colours slide apart, slices jump and dots show up. It moves quickly, so leave it off if flickering bothers you."),
+            Row("Glitch", "While music plays, on the beat where possible.", Pick("Glitch", Enum.GetValues<GlitchMode>(), v => v.ToString(), _settings.Glitch, v => _settings.Glitch = v)),
+            Row("On the album cover", "In the player and in the music widget.", new Switch("Glitch on the album cover", _settings.GlitchCover, v => Apply(() => _settings.GlitchCover = v))),
+            Row("On the lyrics", "On the desktop and in full screen.", new Switch("Glitch on the lyrics", _settings.GlitchLyrics, v => Apply(() => _settings.GlitchLyrics = v))),
+            Heading("Your own logo"),
+            Row("Picture", "A PNG with a clear background looks best. It stays on this computer.", Click(has ? "Change…" : "Choose…", Choose)),
+            .. has ? new[]
+            {
+                Row("Show it on the desktop", "Behind your apps. Drag it anywhere, and right-click it to turn or close it.", new Switch("Logo on the desktop", _settings.Logo, v => Apply(() => _settings.Logo = v))),
+                Row("Size on the desktop", "", Slide("Logo size", 0.4, 2.5, 0.1, _settings.LogoScale, v => $"{v * 100:0}%", v => _settings.LogoScale = v)),
+                Row("Show it in full screen", "In the middle, behind the lyrics.", new Switch("Logo in full screen", _settings.LogoInFullScreen, v => Apply(() => _settings.LogoInFullScreen = v))),
+            } : [],
         ];
     }
 
@@ -417,17 +443,18 @@ public sealed class MainWindow : Window
         return new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Children = { box, use, pick } };
     }
 
-    private bool ChoosePicture()
+    /// <summary>Lets the user pick a picture and keeps a copy of it at the path.</summary>
+    private bool ChoosePicture(string title, string path)
     {
-        var dialog = new Microsoft.Win32.OpenFileDialog { Title = "Choose a background picture", Filter = "Pictures|*.jpg;*.jpeg;*.png;*.bmp;*.gif;*.webp;*.tif;*.tiff|All files|*.*" };
+        var dialog = new Microsoft.Win32.OpenFileDialog { Title = title, Filter = "Pictures|*.jpg;*.jpeg;*.png;*.bmp;*.gif;*.webp;*.tif;*.tiff|All files|*.*" };
         if (dialog.ShowDialog(this) != true) { ShowPage(); return false; }
         try
         {
             Scene.ReadPicture(dialog.FileName);
             Directory.CreateDirectory(Settings.DataFolder);
-            File.Copy(dialog.FileName, Settings.PicturePath, overwrite: true);
-            // The background is drawn again when this time changes, and a copy keeps the original's.
-            File.SetLastWriteTimeUtc(Settings.PicturePath, DateTime.UtcNow);
+            File.Copy(dialog.FileName, path, overwrite: true);
+            // The picture is drawn again when this time changes, and a copy keeps the original's.
+            File.SetLastWriteTimeUtc(path, DateTime.UtcNow);
             return true;
         }
         catch (Exception e)

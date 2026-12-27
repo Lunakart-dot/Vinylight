@@ -107,6 +107,7 @@ public sealed class PlayerWindow : Window
         if (!IsVisible || WindowState == WindowState.Minimized) return;
         _song.Refresh();
         if (_drawn != (_scene.Art, _settings.SmallCover, _root.RenderSize)) Arrange();
+        _cover.Source = _scene.Glitched ?? _scene.Art;
     }
 
     /// <summary>Call after the settings changed.</summary>
@@ -131,7 +132,6 @@ public sealed class PlayerWindow : Window
         _drawn = (_scene.Art, small, _root.RenderSize);
         double k = Math.Clamp(Math.Min(h / 620, w / 560), 0.72, 1.9);
         var art = _scene.Art;
-        _cover.Source = art;
         RenderOptions.SetBitmapScalingMode(_cover, BitmapScalingMode.Fant);
 
         void Put(FrameworkElement e, double middle)
