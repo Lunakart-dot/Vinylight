@@ -19,7 +19,7 @@ Vinylight has no accounts, no ads and no tracking. Its maker does not receive an
 
 Your settings, downloaded lyrics, copies of a background picture and a logo if you choose them, and a small log file. All of it stays on your PC.
 
-- **Microsoft Store version:** Windows deletes this data when you uninstall the app.
+- **Microsoft Store version:** Windows deletes this data when you uninstall the app. If you also used the GitHub version on the same PC, both share the folder below, so delete that too.
 - **GitHub version:** delete the folder `%LocalAppData%\Vinylight`.
 
 ## Questions
