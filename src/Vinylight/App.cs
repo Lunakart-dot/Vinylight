@@ -36,6 +36,13 @@ public sealed class App : Application
     private readonly bool _quiet;
     private bool _stageOpen, _wasPlaying, _playerAside;
     private readonly LyricsService _lyrics;
+    private readonly HttpClient _http;
+    /// <summary>Where to look for large covers, one after the other.</summary>
+    private readonly ICoverSource[] _covers;
+    /// <summary>The last covers that were found, because the next song is often from the same album.</summary>
+    private readonly List<System.Windows.Media.Imaging.BitmapSource> _knownCovers = [];
+    private CancellationTokenSource _coverSearch = new();
+    private Track? _track;
     private readonly DispatcherTimer _poll = new(DispatcherPriority.Normal) { Interval = TimeSpan.FromMilliseconds(150) };
     // About 30 frames a second. WPF's own frame event would keep it drawing at full speed even when nothing moves.
     // It waits in line with keys and clicks, which would otherwise be late when drawing takes long.
@@ -77,8 +84,9 @@ public sealed class App : Application
         _stage = new StageWindow(_scene, () => _player!);
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
         DispatcherUnhandledException += (_, e) => { Log.Write(e.Exception); e.Handled = true; };
-        var http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
-        http.DefaultRequestHeaders.UserAgent.ParseAdd("Vinylight/0.6");
+        var http = _http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+        http.DefaultRequestHeaders.UserAgent.ParseAdd($"Vinylight/{GetType().Assembly.GetName().Version?.ToString(3)}");
+        _covers = [new CoverArtArchive(http)];
         string cache = Path.Combine(Settings.DataFolder, "cache");
         _lyrics = new LyricsService([new LrclibProvider(http), new AmllProvider(http, cache)], cache);
         _player = demo ? new DemoPlayer() : new SpotifyPlayer();
@@ -148,6 +156,59 @@ public sealed class App : Application
 
     private void ToggleGlow() { _settings.Glow = _settings.Glow == GlowMode.Off ? _glowBeforeOff : GlowMode.Off; SettingsChanged(); }
 
+    /// <summary>Looks for a large picture of the cover. A picture is only taken when it looks the same as the small one.</summary>
+    private async void SharpenCover()
+    {
+        _coverSearch.Cancel();
+        var search = _coverSearch = new CancellationTokenSource();
+        var small = _scene.Art;
+        if (!_settings.SharpCovers || _player is not SpotifyPlayer || _scene.Sharp is not null || _track is not { } track || track.Title != _scene.Title) return;
+        const double alike = 0.07;
+        var wanted = Scene.Tiny(small);
+        if (_knownCovers.Find(k => CoverPicture.Difference(Scene.Tiny(k), wanted) < alike / 2) is { } known) { ShowSharp(known); return; }
+        foreach (var source in _covers)
+        {
+            try
+            {
+                // Someone who skips through songs doesn't need all these covers.
+                await Task.Delay(800, search.Token);
+                await foreach (var offer in source.FindAsync(track, search.Token))
+                {
+                    if (await LoadCover(offer.Preview, search.Token) is not { } preview || CoverPicture.Difference(Scene.Tiny(preview), wanted) > alike) continue;
+                    foreach (string address in offer.Large)
+                    {
+                        if (await LoadCover(address, search.Token) is not { } large || large.PixelWidth <= small.PixelWidth) continue;
+                        if (search.IsCancellationRequested || _scene.Art != small) return;
+                        _knownCovers.Insert(0, large);
+                        if (_knownCovers.Count > 3) _knownCovers.RemoveAt(3);
+                        ShowSharp(large);
+                        return;
+                    }
+                }
+            }
+            catch (OperationCanceledException) when (search.IsCancellationRequested) { return; }
+            // The small cover stays, which is fine without the internet too.
+            catch (Exception e) when (e is HttpRequestException or OperationCanceledException or System.Text.Json.JsonException) { Log.Write($"No sharper cover: {e.Message}"); }
+        }
+    }
+
+    /// <summary>Returns null when there is no such picture.</summary>
+    private async Task<System.Windows.Media.Imaging.BitmapSource?> LoadCover(string address, CancellationToken ct)
+    {
+        using var response = await _http.GetAsync(address, ct);
+        if (response.StatusCode == System.Net.HttpStatusCode.NotFound) return null;
+        response.EnsureSuccessStatusCode();
+        try { return Scene.ReadCover(await response.Content.ReadAsByteArrayAsync(ct)); }
+        catch (Exception e) when (e is NotSupportedException or IOException or ArgumentException or System.Runtime.InteropServices.COMException) { return null; }
+    }
+
+    private void ShowSharp(System.Windows.Media.Imaging.BitmapSource cover)
+    {
+        _scene.Sharp = cover;
+        _window.View.Refresh();
+        _stage.View.Refresh();
+    }
+
     private void OpenSettings()
     {
         if (_main is null)
@@ -212,6 +273,8 @@ public sealed class App : Application
     private void OnArt(System.Windows.Media.Imaging.BitmapSource art)
     {
         _scene.Art = art;
+        _scene.Sharp = null;
+        SharpenCover();
         ApplySettings();
     }
 
@@ -259,6 +322,8 @@ public sealed class App : Application
         var player = _player;
         SetLyrics(null);
         PopFlyout();
+        _track = track;
+        SharpenCover();
         string name = track.Artist.Length > 0 ? $"{track.Artist} – {track.Title}" : track.Title;
         _app.Status = $"{name}: looking for lyrics";
         try
@@ -338,7 +403,7 @@ public sealed class App : Application
         _scene.Glitched = null;
         if (seed != 0 && _settings.GlitchCover && (_widget.IsVisible || _playerWindow is { IsVisible: true }))
         {
-            if (_coverGlitch?.Of != _scene.Art) _coverGlitch = (_scene.Art, GlitchPicture.Of(_scene.Art, 640));
+            if (_coverGlitch?.Of != _scene.BigArt) _coverGlitch = (_scene.BigArt, GlitchPicture.Of(_scene.BigArt, 640));
             _scene.Glitched = _coverGlitch!.Value.Picture.Paint(seed, _settings.Glitch);
         }
         _scene.Logo = _settings.Glitch == GlitchMode.Off ? _logoGlitch?.Plain : seed == 0 ? _logoGlitch?.Split() : _logoGlitch?.Paint(seed, _settings.Glitch);

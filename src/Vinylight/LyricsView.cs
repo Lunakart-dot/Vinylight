@@ -642,7 +642,7 @@ public sealed partial class LyricsView(Scene scene) : FrameworkElement
     }
 
     private void DrawRoundCover(DrawingContext dc, Point c, double r) =>
-        dc.DrawEllipse(Draw.Frozen(new ImageBrush(scene.Art) { Stretch = Stretch.UniformToFill }), null, c, r, r);
+        dc.DrawEllipse(Draw.Frozen(new ImageBrush(scene.Cover(2 * r * Dpi)) { Stretch = Stretch.UniformToFill }), null, c, r, r);
 
     /// <summary>Lifts a dark colour until it reads as light on a dark background.</summary>
     private static Color Vivid(Color c) => Draw.Mix(c, Colors.White, Math.Clamp(0.5 - Draw.Luminance(c), 0, 0.35));

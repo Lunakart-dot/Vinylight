@@ -26,6 +26,8 @@ internal sealed class SongPanel : Grid
     public SongPanel(Scene scene, Func<IPlayer> player, double scale, PanelLook look = PanelLook.Card)
     {
         (_scene, _player) = (scene, player);
+        // The normal way to scale pictures looks rough.
+        RenderOptions.SetBitmapScalingMode(_cover, BitmapScalingMode.Fant);
         _title = Ui.Text("", 15 * scale, strong: true);
         _artist = Ui.Text("", 12.5 * scale, Ui.Dim);
         _elapsed = Ui.Text("", 11 * Math.Sqrt(scale), Ui.Dim);
@@ -114,7 +116,6 @@ internal sealed class SongPanel : Grid
             _cover.Margin = new Thickness(0, 2 * scale, 0, 0);
             _cover.VerticalAlignment = VerticalAlignment.Top;
         }
-        RenderOptions.SetBitmapScalingMode(_cover, BitmapScalingMode.Fant);
         var buttons = RoundButtons(scale, all: true);
         buttons.Margin = new Thickness(0, 7 * scale, 0, 0);
         var below = new StackPanel { VerticalAlignment = VerticalAlignment.Bottom, Children = { _title, _artist, buttons, _seek } };
@@ -146,6 +147,7 @@ internal sealed class SongPanel : Grid
         buttons.Margin = new Thickness(-3 * scale, 9 * scale, 0, 2 * scale);
         double left = HalfCover.MiddleX + HalfCover.Radius + 18;
         _seek.Margin = new Thickness(0);
+        RenderOptions.SetBitmapScalingMode(cover, BitmapScalingMode.Fant);
         Children.Add(cover);
         Children.Add(new StackPanel { VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(left * scale, (HalfCover.MiddleY - 52) * scale, 6 * scale, 0), Children = { _label, _title, _artist, buttons, _seek } });
     }
@@ -210,7 +212,7 @@ internal sealed class SongPanel : Grid
         bool song = player.HasTrack;
         _title.Text = song ? _scene.Title : "Nothing is playing";
         _artist.Text = song ? _scene.Artist : "Play a song in Spotify";
-        var art = _scene.Glitched ?? _scene.Art;
+        var art = _scene.Glitched ?? _scene.Cover(Math.Max(_cover.ActualWidth, _cover.ActualHeight) * VisualTreeHelper.GetDpi(this).DpiScaleX);
         if (_art != art)
         {
             _art = art;

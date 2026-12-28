@@ -322,6 +322,7 @@ public sealed class MainWindow : Window
         {
             rows.Add(Row("Show in the Start menu", "Then you can search for Vinylight and pin it to the taskbar.", new Switch("Show in the Start menu", Shell.InStartMenu, v => Shell.InStartMenu = v)));
         }
+        rows.Add(Row("Sharper covers", "Looks up a larger cover in the Cover Art Archive. MusicBrainz gets the song's title, artist and album for that.", new Switch("Sharper covers", _settings.SharpCovers, v => Apply(() => _settings.SharpCovers = v))));
         var screens = System.Windows.Forms.Screen.AllScreens;
         if (screens.Length > 1)
         {
@@ -330,7 +331,7 @@ public sealed class MainWindow : Window
             rows.Add(Row("Screen", "", Pick("Screen", names.Keys, k => names[k], current, v => _settings.Screen = v)));
         }
         rows.Add(Row("Quit Vinylight", "Closing this window leaves the lyrics running.", Click("Quit", _app.Quit)));
-        rows.Add(Note($"Version {typeof(MainWindow).Assembly.GetName().Version?.ToString(3)}. Lyrics come from LRCLIB and the AMLL TTML database."));
+        rows.Add(Note($"Version {typeof(MainWindow).Assembly.GetName().Version?.ToString(3)}. Lyrics come from LRCLIB and the AMLL TTML database, larger covers from the Cover Art Archive."));
         return [.. rows];
     }
 

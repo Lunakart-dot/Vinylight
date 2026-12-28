@@ -13,6 +13,7 @@ Vinylight has no accounts, no ads and no tracking. Its maker does not receive an
 
 - To find lyrics, it sends the song's title, artist, album and length to [LRCLIB](https://lrclib.net).
 - It downloads a list of songs, and lyric files for songs you play, from the [AMLL TTML database](https://github.com/amll-dev/amll-ttml-db) on GitHub.
+- To show a larger album cover, it sends the song's title, artist and album to [MusicBrainz](https://musicbrainz.org) and downloads pictures from the [Cover Art Archive](https://coverartarchive.org), which the Internet Archive hosts. You can turn this off with "Sharper covers" in the settings.
 - Like any website you visit, these services can see your IP address. Their own privacy policies apply.
 
 ## What it saves

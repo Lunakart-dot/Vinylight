@@ -13,7 +13,77 @@ public sealed class Scene
     public LyricsDoc? Doc { get; set; }
     public string Title { get; set; } = "";
     public string Artist { get; set; } = "";
+    /// <summary>The cover as Windows passes it on.</summary>
     public BitmapSource Art { get; set; }
+    /// <summary>A larger picture of the same cover, once one was found.</summary>
+    public BitmapSource? Sharp { get; set; }
+
+    private (BitmapSource Of, BitmapSource Picture)? _enlarged;
+    /// <summary>The best cover there is: the large one, or the small one enlarged.</summary>
+    public BitmapSource BigArt
+    {
+        get
+        {
+            if (Sharp is not null) return Sharp;
+            if (Art.PixelWidth >= 500 || Art.Format != PixelFormats.Bgra32) return Art;
+            if (_enlarged is not { } known || known.Of != Art) _enlarged = known = (Art, Enlarge(Art));
+            return known.Picture;
+        }
+    }
+
+    private readonly Dictionary<int, BitmapSource> _fitted = [];
+    private BitmapSource? _fittedOf;
+    /// <summary>
+    /// The cover for a place of this size in pixels. Windows makes a small copy of a large picture either rough
+    /// or slowly, so a good copy is made once and kept.
+    /// </summary>
+    public BitmapSource Cover(double side)
+    {
+        var art = BigArt;
+        int pixels = (int)Math.Round(side);
+        if (pixels < 1 || pixels >= Math.Min(art.PixelWidth, art.PixelHeight)) return art;
+        if (_fittedOf != art) { _fitted.Clear(); _fittedOf = art; }
+        if (_fitted.TryGetValue(pixels, out var ready)) return ready;
+        // While a window is resized, every step needs another size.
+        if (_fitted.Count > 12) _fitted.Clear();
+        return _fitted[pixels] = Shrink(art, pixels);
+    }
+
+    /// <summary>A square copy, cut from the middle.</summary>
+    private static BitmapSource Shrink(BitmapSource art, int side)
+    {
+        double k = side / (double)Math.Min(art.PixelWidth, art.PixelHeight), w = art.PixelWidth * k, h = art.PixelHeight * k;
+        var visual = new DrawingVisual();
+        RenderOptions.SetBitmapScalingMode(visual, BitmapScalingMode.Fant);
+        using (var dc = visual.RenderOpen()) dc.DrawImage(art, new Rect((side - w) / 2, (side - h) / 2, w, h));
+        return Draw.Render(visual, new Size(side, side), 1);
+    }
+
+    private static BitmapSource Enlarge(BitmapSource art)
+    {
+        const int times = 3;
+        int w = art.PixelWidth, h = art.PixelHeight;
+        var pixels = new byte[w * h * 4];
+        art.CopyPixels(pixels, w * 4, 0);
+        return Draw.Frozen(BitmapSource.Create(w * times, h * times, 96, 96, PixelFormats.Bgra32, null, CoverPicture.Enlarge(pixels, w, h, times), w * times * 4));
+    }
+
+    /// <summary>A picture as 16 by 16 pixels, to see if two pictures show the same.</summary>
+    public static byte[] Tiny(BitmapSource picture)
+    {
+        const int side = 16;
+        var pixels = new byte[side * side * 4];
+        Shrink(picture, side).CopyPixels(pixels, side * 4, 0);
+        return [.. pixels.Where((_, i) => i % 4 != 3)];
+    }
+
+    /// <summary>Opens a downloaded cover as a square, at most 1000 pixels wide.</summary>
+    public static BitmapSource ReadCover(byte[] file)
+    {
+        var frame = BitmapDecoder.Create(new MemoryStream(file), BitmapCreateOptions.None, BitmapCacheOption.OnLoad).Frames[0];
+        return Shrink(frame, Math.Min(1000, Math.Min(frame.PixelWidth, frame.PixelHeight)));
+    }
+
     /// <summary>The cover as a misprint, only while it glitches.</summary>
     public BitmapSource? Glitched { get; set; }
     /// <summary>The user's logo the way it looks right now, or null without one.</summary>

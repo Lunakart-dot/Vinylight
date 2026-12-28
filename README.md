@@ -77,6 +77,7 @@ If another program already uses Ctrl+Alt+F, G or M, the app picks another letter
 ## Good to know
 
 - Lyrics come from [LRCLIB](https://lrclib.net) and the [AMLL TTML database](https://github.com/amll-dev/amll-ttml-db). The app sends LRCLIB the song's title, artist, album and length, and nothing else.
+- Windows only passes on a small cover, so the app looks for a larger one in the [Cover Art Archive](https://coverartarchive.org) through [MusicBrainz](https://musicbrainz.org), which gets the title, artist and album. Songs without a large cover there look a little softer. You can turn this off with "Sharper covers" in the settings.
 - Only some songs have real word times. For the rest the app knows when each line starts and estimates the words in between. "Now playing" says which one you are seeing.
 - The beat pulse follows everything the PC plays, not only Spotify. The sound is never recorded.
 - On the desktop the lyrics sit behind other apps, and only the glow is in front. "Keep lyrics in front of other apps" changes that.
@@ -99,6 +100,6 @@ Bug reports and ideas are welcome in [Issues](https://github.com/Lunakart-dot/Vi
 
 Vinylight is free software under the [GNU GPL v3](LICENSE): anyone can use, change and share it, and shared versions must stay open too. Bundled fonts, symbols and libraries are listed in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).
 
-Vinylight is not affiliated with or endorsed by Spotify, LRCLIB or the AMLL project. Lyrics belong to their owners and are not included in this repository.
+Vinylight is not affiliated with or endorsed by Spotify, LRCLIB, the AMLL project, MusicBrainz or the Internet Archive. Lyrics and album covers belong to their owners and are not included in this repository.
 
 Made by @<span></span>aniketz_2310

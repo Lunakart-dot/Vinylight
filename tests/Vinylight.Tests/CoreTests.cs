@@ -396,3 +396,70 @@ public sealed class ServiceTests : IDisposable
         Assert.Null(await service.FindAsync(T, default));
     }
 }
+
+public class CoverTests
+{
+    private sealed class Fake(Func<Uri, HttpResponseMessage> answer) : HttpMessageHandler
+    {
+        public readonly List<string> Asked = [];
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage r, CancellationToken ct) { Asked.Add(Uri.UnescapeDataString(r.RequestUri!.PathAndQuery)); return Task.FromResult(answer(r.RequestUri!)); }
+    }
+
+    private static HttpResponseMessage Json(string text) => new(HttpStatusCode.OK) { Content = new StringContent(text, System.Text.Encoding.UTF8, "application/json") };
+
+    [Fact]
+    public async Task Same_album_comes_first_and_a_busy_server_is_asked_again()
+    {
+        int calls = 0;
+        var fake = new Fake(u => ++calls == 1 ? new(HttpStatusCode.ServiceUnavailable) : Json(u.AbsolutePath.EndsWith("/recording")
+            ? """{"recordings":[{"title":"Song","releases":[{"id":"x","release-group":{"id":"single","title":"Song"}},{"id":"y","release-group":{"id":"best","title":"Best of","secondary-types":["Compilation"]}},{"id":"z"}]}]}"""
+            : """{"release-groups":[{"id":"best","title":"Album Hits","secondary-types":["Compilation"]},{"id":"right","title":"Album (Deluxe)","primary-type":"Album"}]}"""));
+        var offers = new List<CoverOffer>();
+        await foreach (var o in new CoverArtArchive(new HttpClient(fake)).FindAsync(new Track("Song (feat. You)", "Me, You", "Album (Original Motion Picture Soundtrack)", 100), default)) offers.Add(o);
+        Assert.Equal(["right", "best", "single"], offers.Select(o => o.Preview.Split('/')[4]));
+        Assert.EndsWith("/front-1200", offers[0].Large[0]);
+        Assert.Equal(4, calls);
+        Assert.Contains("releasegroup:\"Album\" AND artist:\"Me\"", fake.Asked[0]);
+        Assert.Contains("recording:\"Song\" AND artist:\"Me\"", fake.Asked[^1]);
+    }
+
+    [Theory]
+    [InlineData("Levels - Single", "Levels")]
+    [InlineData("Album (Deluxe) [2020 Remaster]", "Album")]
+    [InlineData("(What's the Story) Morning Glory?", "(What's the Story) Morning Glory?")]
+    [InlineData("(Deluxe)", "(Deluxe)")]
+    public void Album_names_lose_their_additions(string album, string clean) => Assert.Equal(clean, CoverArtArchive.CleanAlbum(album));
+
+    private static byte[] Sheet(int side, Func<int, int, byte> grey)
+    {
+        var p = new byte[side * side * 4];
+        for (int i = 0; i < p.Length; i++) p[i] = i % 4 == 3 ? (byte)255 : grey(i / 4 % side, i / 4 / side);
+        return p;
+    }
+
+    [Fact]
+    public void Finds_the_cover_on_a_sheet_with_a_logo()
+    {
+        Assert.Equal((33, 0, 234), CoverPicture.Find(Sheet(300, (x, y) => x is >= 33 and < 267 && y < 234 ? (byte)(x + y) : (byte)0), 300, 300));
+        Assert.Equal((0, 0, 300), CoverPicture.Find(Sheet(300, (x, y) => (byte)(x + y)), 300, 300));
+        Assert.Equal((20, 0, 60), CoverPicture.Find(new byte[100 * 60 * 4], 100, 60));
+    }
+
+    [Fact]
+    public void Same_picture_in_another_brightness_counts_as_the_same()
+    {
+        byte[] a = [.. Enumerable.Range(0, 768).Select(i => (byte)(i % 200))], near = [.. a.Select(b => (byte)(b + 6))], other = [.. a.Reverse()];
+        Assert.True(CoverPicture.Difference(a, near) < 0.04);
+        Assert.True(CoverPicture.Difference(a, other) > 0.15);
+    }
+
+    [Fact]
+    public void Enlarging_keeps_plain_areas_and_edges()
+    {
+        var large = CoverPicture.Enlarge(Sheet(20, (x, _) => x < 10 ? (byte)50 : (byte)200), 20, 20, 3);
+        Assert.Equal(60 * 60 * 4, large.Length);
+        Assert.Equal(50, large[(30 * 60 + 5) * 4]);
+        Assert.Equal(200, large[(30 * 60 + 55) * 4]);
+        Assert.True(large[(30 * 60 + 28) * 4] < 80 && large[(30 * 60 + 31) * 4] > 170);
+    }
+}

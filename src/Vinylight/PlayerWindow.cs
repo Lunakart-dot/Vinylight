@@ -15,8 +15,8 @@ public sealed class PlayerWindow : Window
     private readonly Scene _scene;
     private readonly AppActions _app;
     private readonly Settings _settings;
-    private readonly Grid _root = new() { ClipToBounds = true };
-    private readonly Image _back = new() { Stretch = Stretch.Fill }, _cover = new() { Stretch = Stretch.Fill };
+    private readonly Grid _root = new() { ClipToBounds = true, UseLayoutRounding = true };
+    private readonly Image _back = new() { Stretch = Stretch.Fill }, _cover = new() { Stretch = Stretch.Fill, UseLayoutRounding = true };
     private readonly Border _shade = new(), _frame = new();
     private readonly SongPanel _song;
     private readonly PillButton _lyrics, _open;
@@ -106,8 +106,8 @@ public sealed class PlayerWindow : Window
     {
         if (!IsVisible || WindowState == WindowState.Minimized) return;
         _song.Refresh();
-        if (_drawn != (_scene.Art, _settings.SmallCover, _root.RenderSize)) Arrange();
-        _cover.Source = _scene.Glitched ?? _scene.Art;
+        if (_drawn != (_scene.BigArt, _settings.SmallCover, _root.RenderSize)) Arrange();
+        _cover.Source = _scene.Glitched ?? _scene.Cover(_cover.Width * VisualTreeHelper.GetDpi(this).DpiScaleX);
     }
 
     /// <summary>Call after the settings changed.</summary>
@@ -129,10 +129,14 @@ public sealed class PlayerWindow : Window
         double w = _root.ActualWidth, h = _root.ActualHeight;
         if (w < 10 || h < 10) return;
         bool small = _settings.SmallCover;
-        _drawn = (_scene.Art, small, _root.RenderSize);
+        _drawn = (_scene.BigArt, small, _root.RenderSize);
         double k = Math.Clamp(Math.Min(h / 620, w / 560), 0.72, 1.9);
-        var art = _scene.Art;
+        var art = _scene.BigArt;
         RenderOptions.SetBitmapScalingMode(_cover, BitmapScalingMode.Fant);
+
+        // On whole pixels, because half ones would blur the cover.
+        double dpi = VisualTreeHelper.GetDpi(this).DpiScaleX;
+        double Whole(double x) => Math.Round(x * dpi) / dpi;
 
         void Put(FrameworkElement e, double middle)
         {
@@ -149,11 +153,11 @@ public sealed class PlayerWindow : Window
         if (small)
         {
             // The cover sits in a frame like a glass tile.
-            double side = Math.Min(h * 0.36, w * 0.6), rim = side * 0.055;
+            double side = Whole(Math.Min(h * 0.36, w * 0.6)), rim = Whole(side * 0.055);
             (_frame.Width, _frame.Height, _frame.CornerRadius) = (side + 2 * rim, side + 2 * rim, new CornerRadius(side * 0.13));
             _frame.Background = Draw.Frozen(new LinearGradientBrush(Color.FromArgb(70, 255, 255, 255), Color.FromArgb(26, 255, 255, 255), 90));
             (_frame.BorderBrush, _frame.BorderThickness) = (Draw.Frozen(new LinearGradientBrush(Color.FromArgb(150, 255, 255, 255), Color.FromArgb(60, 255, 255, 255), 90)), new Thickness(1.4));
-            double top = h * 0.095;
+            double top = Whole(h * 0.095);
             _frame.Margin = new Thickness(0, top, 0, 0);
             (_cover.Width, _cover.Height, _cover.Margin) = (side, side, new Thickness(0, top + rim, 0, 0));
             _cover.Clip = Draw.Frozen(new RectangleGeometry(new Rect(0, 0, side, side), side * 0.085, side * 0.085));
@@ -164,7 +168,7 @@ public sealed class PlayerWindow : Window
         }
         else
         {
-            double side = Math.Min(h * 0.9, w), top = h * 0.055;
+            double side = Whole(Math.Min(h * 0.9, w)), top = Whole(h * 0.055);
             _back.Source = Blurred(art);
             (_cover.Width, _cover.Height, _cover.Margin, _cover.Clip) = (side, side, new Thickness(0, top, 0, 0), null);
             // Only the very edge is soft, so that the cover seems to come out of the dark.

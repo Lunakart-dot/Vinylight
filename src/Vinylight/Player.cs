@@ -155,8 +155,11 @@ public sealed class SpotifyPlayer : IPlayer
 
             var frame = BitmapDecoder.Create(memory, BitmapCreateOptions.None, BitmapCacheOption.OnLoad).Frames[0];
             // Spotify can put its own logo in a strip under the cover, which would skew the colours.
-            int side = (int)(Math.Min(frame.PixelWidth, frame.PixelHeight) * 0.76);
-            var crop = new CroppedBitmap(frame, new((frame.PixelWidth - side) / 2, 0, side, side));
+            var plain = new FormatConvertedBitmap(frame, PixelFormats.Bgra32, null, 0);
+            var sheet = new byte[plain.PixelWidth * plain.PixelHeight * 4];
+            plain.CopyPixels(sheet, plain.PixelWidth * 4, 0);
+            var (x, y, side) = CoverPicture.Find(sheet, plain.PixelWidth, plain.PixelHeight);
+            var crop = new CroppedBitmap(plain, new(x, y, side, side));
             var small = new TransformedBitmap(crop, new ScaleTransform(64.0 / side, 64.0 / side));
             var bgra = new FormatConvertedBitmap(small, PixelFormats.Bgra32, null, 0);
             var pixels = new byte[bgra.PixelWidth * bgra.PixelHeight * 4];
