@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Runtime.CompilerServices;
 using System.Text;
@@ -27,6 +28,8 @@ public sealed partial class CoverArtArchive(HttpClient http) : ICoverSource
     private static readonly TimeSpan Pause = TimeSpan.FromSeconds(1.1);
     private static readonly SemaphoreSlim Turn = new(1);
     private static DateTime _next = DateTime.MinValue;
+    /// <summary>MusicBrainz asks every app for a place where its maker can be reached.</summary>
+    private static readonly ProductInfoHeaderValue Contact = new("(https://github.com/Lunakart-dot/Vinylight)");
 
     private sealed record Group(string? Id, string? Title, [property: JsonPropertyName("secondary-types")] List<string>? Kinds);
     private sealed record Release([property: JsonPropertyName("release-group")] Group? Group);
@@ -81,7 +84,10 @@ public sealed partial class CoverArtArchive(HttpClient http) : ICoverSource
                 _next = DateTime.UtcNow + Pause;
             }
             finally { Turn.Release(); }
-            using var response = await http.GetAsync(address, ct);
+            using var request = new HttpRequestMessage(HttpMethod.Get, address);
+            foreach (var part in http.DefaultRequestHeaders.UserAgent) request.Headers.UserAgent.Add(part);
+            request.Headers.UserAgent.Add(Contact);
+            using var response = await http.SendAsync(request, ct);
             // It says so when it is busy, and usually has time a moment later.
             if (response.StatusCode == HttpStatusCode.ServiceUnavailable && i < Tries) continue;
             response.EnsureSuccessStatusCode();

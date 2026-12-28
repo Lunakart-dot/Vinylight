@@ -402,7 +402,8 @@ public class CoverTests
     private sealed class Fake(Func<Uri, HttpResponseMessage> answer) : HttpMessageHandler
     {
         public readonly List<string> Asked = [];
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage r, CancellationToken ct) { Asked.Add(Uri.UnescapeDataString(r.RequestUri!.PathAndQuery)); return Task.FromResult(answer(r.RequestUri!)); }
+        public string From = "";
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage r, CancellationToken ct) { From = r.Headers.UserAgent.ToString(); Asked.Add(Uri.UnescapeDataString(r.RequestUri!.PathAndQuery)); return Task.FromResult(answer(r.RequestUri!)); }
     }
 
     private static HttpResponseMessage Json(string text) => new(HttpStatusCode.OK) { Content = new StringContent(text, System.Text.Encoding.UTF8, "application/json") };
@@ -415,12 +416,15 @@ public class CoverTests
             ? """{"recordings":[{"title":"Song","releases":[{"id":"x","release-group":{"id":"single","title":"Song"}},{"id":"y","release-group":{"id":"best","title":"Best of","secondary-types":["Compilation"]}},{"id":"z"}]}]}"""
             : """{"release-groups":[{"id":"best","title":"Album Hits","secondary-types":["Compilation"]},{"id":"right","title":"Album (Deluxe)","primary-type":"Album"}]}"""));
         var offers = new List<CoverOffer>();
-        await foreach (var o in new CoverArtArchive(new HttpClient(fake)).FindAsync(new Track("Song (feat. You)", "Me, You", "Album (Original Motion Picture Soundtrack)", 100), default)) offers.Add(o);
+        var http = new HttpClient(fake);
+        http.DefaultRequestHeaders.UserAgent.ParseAdd("Vinylight/1.2.3");
+        await foreach (var o in new CoverArtArchive(http).FindAsync(new Track("Song (feat. You)", "Me, You", "Album (Original Motion Picture Soundtrack)", 100), default)) offers.Add(o);
         Assert.Equal(["right", "best", "single"], offers.Select(o => o.Preview.Split('/')[4]));
         Assert.EndsWith("/front-1200", offers[0].Large[0]);
         Assert.Equal(4, calls);
         Assert.Contains("releasegroup:\"Album\" AND artist:\"Me\"", fake.Asked[0]);
         Assert.Contains("recording:\"Song\" AND artist:\"Me\"", fake.Asked[^1]);
+        Assert.Equal("Vinylight/1.2.3 (https://github.com/Lunakart-dot/Vinylight)", fake.From);
     }
 
     [Theory]
