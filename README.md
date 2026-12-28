@@ -82,6 +82,7 @@ If another program already uses Ctrl+Alt+F, G or M, the app picks another letter
 - On the desktop the lyrics sit behind other apps, and only the glow is in front. "Keep lyrics in front of other apps" changes that.
 - The overlay can't draw over games in exclusive full-screen mode.
 - Settings, saved lyrics and `log.txt` are in `%LocalAppData%\Vinylight`.
+- The [privacy policy](PRIVACY.md) lists what the app reads, sends and saves.
 
 ## Build it
 
