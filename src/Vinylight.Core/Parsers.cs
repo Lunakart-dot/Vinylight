@@ -78,10 +78,9 @@ public static partial class LrcParser
         int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture) * 60 + double.Parse(m.Groups[2].Value.Replace(':', '.'), CultureInfo.InvariantCulture);
 }
 
-/// <summary>Apple Music style TTML, as used by the AMLL TTML database.</summary>
+/// <summary>Apple Music style TTML, as used by the AMLL TTML database. Half of its files leave the text outside the TTML namespace, so only the names count.</summary>
 public static class TtmlParser
 {
-    private static readonly XNamespace Tt = "http://www.w3.org/ns/ttml";
     private static readonly XNamespace Ttm = "http://www.w3.org/ns/ttml#metadata";
 
     public static LyricsDoc Parse(string ttml, string source)
@@ -89,7 +88,7 @@ public static class TtmlParser
         var root = XDocument.Parse(ttml, LoadOptions.PreserveWhitespace).Root!;
         var lines = new List<LyricLine>();
         bool anyWords = false;
-        foreach (var p in root.Descendants(Tt + "p"))
+        foreach (var p in root.Descendants().Where(e => e.Name.LocalName == "p"))
         {
             var words = new List<LyricWord>();
             var plain = new System.Text.StringBuilder();
@@ -102,7 +101,7 @@ public static class TtmlParser
                         words[^1] = words[^1] with { Text = words[^1].Text + " " };
                 }
                 // A role marks translations, romanisation and backing vocals, which are not part of the main line.
-                else if (node is XElement span && span.Name == Tt + "span" && span.Attribute(Ttm + "role") is null)
+                else if (node is XElement span && span.Name.LocalName == "span" && span.Attribute(Ttm + "role") is null)
                 {
                     plain.Append(span.Value);
                     if (span.Value.Length > 0 && Time(span, "begin") is { } b && Time(span, "end") is { } e)

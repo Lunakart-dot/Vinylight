@@ -467,3 +467,59 @@ public class CoverTests
         Assert.True(large[(30 * 60 + 28) * 4] < 80 && large[(30 * 60 + 31) * 4] > 170);
     }
 }
+
+public class WordTimesTests
+{
+    private static LyricLine Line(double start, params double[] lengths)
+    {
+        var words = new List<LyricWord>();
+        double at = start;
+        foreach (double s in lengths) { words.Add(new("word ", at, at + s)); at += s; }
+        return new(start, at, words);
+    }
+
+    private static LyricsDoc Repair(params LyricLine[] lines) => WordTimes.Repair(new(lines, true, "test"));
+
+    [Fact]
+    public void RushedLineIsSpreadOutAndGoodLinesStay()
+    {
+        LyricLine[] good = [.. Enumerable.Range(1, 6).Select(i => Line(i * 4, 0.4, 0.4, 0.4, 0.4, 0.4))];
+        var doc = Repair([Line(0, 0.04, 0.04, 0.04, 0.04, 0.04), .. good]);
+        Assert.Equal(good, doc.Lines.Skip(1));
+        Assert.Equal(0, doc.Lines[0].Start);
+        // At the pace of the good lines.
+        Assert.Equal(2, doc.Lines[0].Words[^1].End, 2);
+        Assert.Equal("word word word word word", doc.Lines[0].Text);
+        Assert.All(doc.Lines[0].Words, w => Assert.Equal(0.4, w.End - w.Start, 2));
+    }
+
+    [Fact]
+    public void FastSingingWithoutAPauseStays()
+    {
+        var doc = new LyricsDoc([Line(0, 0.1, 0.1, 0.1, 0.1), Line(0.42, 0.1, 0.1, 0.1, 0.1), Line(0.84, 0.1, 0.1, 0.1, 0.1)], true, "test");
+        Assert.Same(doc, WordTimes.Repair(doc));
+    }
+
+    [Fact]
+    public void OneLongWordDoesNotHideTheOthers() =>
+        Assert.True(Repair(Line(0, 2.5, 0.02, 0.02, 0.02, 0.02), Line(3, 0.4, 0.4, 0.4)).Lines[0].Words[2].Start > 0.5);
+
+    [Fact]
+    public void ManyWrongLinesMakeTheOthersSuspicious()
+    {
+        var hasty = Line(4, 0.2, 0.2, 0.2, 0.2);
+        Assert.Same(hasty, Repair(Line(0, 0.4, 0.4, 0.4), hasty, Line(8, 0.4, 0.4, 0.4)).Lines[1]);
+        Assert.NotEqual(hasty, Repair(Line(0, 0.02, 0.02, 0.02, 0.02), hasty, Line(8, 0.4, 0.4, 0.4)).Lines[1]);
+    }
+}
+
+public class TtmlNamespaceTests
+{
+    [Fact]
+    public void TextOutsideTheNamespaceIsRead()
+    {
+        var doc = TtmlParser.Parse("""<tt xmlns="http://www.w3.org/ns/ttml"><body><div xmlns=""><p begin="00:01.000" end="00:02.000"><span begin="00:01.000" end="00:01.400">Hello</span> <span begin="00:01.500" end="00:02.000">you</span></p></div></body></tt>""", "test");
+        Assert.True(doc.WordSynced);
+        Assert.Equal("Hello you", Assert.Single(doc.Lines).Text);
+    }
+}

@@ -154,13 +154,17 @@ public sealed class AmllProvider(HttpClient http, string cacheFolder) : ILyricsP
     }
 }
 
-/// <summary>Asks every source, prefers real word times, and remembers answers on disk.</summary>
+/// <summary>Asks every source, prefers real word times and then the first source, and remembers answers on disk.</summary>
 public sealed class LyricsService(IReadOnlyList<ILyricsProvider> providers, string cacheFolder)
 {
     private static readonly TimeSpan MissLifetime = TimeSpan.FromDays(1), LineSyncLifetime = TimeSpan.FromDays(14);
     private sealed record Cached(DateTime At, LyricsDoc? Doc);
 
-    public async Task<LyricsDoc?> FindAsync(Track track, CancellationToken ct)
+    public async Task<LyricsDoc?> FindAsync(Track track, CancellationToken ct) =>
+        await LoadAsync(track, ct) is { } doc ? WordTimes.Repair(doc) : null;
+
+    /// <summary>The lyrics as the source has them. They are also saved like that, so a better repair helps old files too.</summary>
+    private async Task<LyricsDoc?> LoadAsync(Track track, CancellationToken ct)
     {
         string path = Path.Combine(cacheFolder, CacheName(track));
         if (await ReadAsync(path, ct) is { } cached) return cached.Doc;
@@ -182,9 +186,12 @@ public sealed class LyricsService(IReadOnlyList<ILyricsProvider> providers, stri
         return best;
     }
 
+    /// <summary>A new number makes the app ask again for songs it already knows, after a change in how lyrics are chosen or read.</summary>
+    private const int CacheVersion = 2;
+
     private static string CacheName(Track t)
     {
-        var bytes = System.Text.Encoding.UTF8.GetBytes(FormattableString.Invariant($"{t.Artist}\n{t.Title}\n{t.Album}\n{Math.Round(t.Duration)}"));
+        var bytes = System.Text.Encoding.UTF8.GetBytes(FormattableString.Invariant($"{CacheVersion}\n{t.Artist}\n{t.Title}\n{t.Album}\n{Math.Round(t.Duration)}"));
         return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes))[..32] + ".json";
     }
 

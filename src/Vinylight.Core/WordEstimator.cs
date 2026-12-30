@@ -4,18 +4,18 @@ namespace Vinylight.Core;
 public static class WordEstimator
 {
     // Sung text rarely goes slower than this, so a long gap after a line is treated as a pause.
-    private const double MaxSecondsPerUnit = 0.16;
+    public const double SlowestPace = 0.16;
     private const double WordBase = 1.5;
 
-    public static LyricLine Estimate(string text, double start, double nextStart)
+    public static LyricLine Estimate(string text, double start, double nextStart, double pace = SlowestPace)
     {
         var tokens = Tokenize(text);
         if (tokens.Count == 0) return new LyricLine(start, start, []);
 
-        var weights = tokens.Select(t => IsCjk(t[0]) ? 3.0 : WordBase + t.Count(char.IsLetterOrDigit)).ToArray();
+        var weights = tokens.Select(Weight).ToArray();
         double total = weights.Sum();
         double available = Math.Max(0.2, nextStart - start) * 0.95;
-        double duration = Math.Min(available, Math.Max(1.0, total * MaxSecondsPerUnit));
+        double duration = Math.Min(available, Math.Max(1.0, total * pace));
 
         var words = new List<LyricWord>(tokens.Count);
         double at = start;
@@ -27,6 +27,11 @@ public static class WordEstimator
         }
         return new LyricLine(start, at, words);
     }
+
+    /// <summary>How long a text is to sing, in units that take at most <see cref="SlowestPace"/> seconds.</summary>
+    public static double Units(string text) => Math.Max(1, Tokenize(text).Sum(Weight));
+
+    private static double Weight(string token) => IsCjk(token[0]) ? 3.0 : WordBase + token.Count(char.IsLetterOrDigit);
 
     public static List<string> Tokenize(string text)
     {

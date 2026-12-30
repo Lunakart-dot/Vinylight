@@ -88,7 +88,8 @@ public sealed class App : Application
         http.DefaultRequestHeaders.UserAgent.ParseAdd($"Vinylight/{GetType().Assembly.GetName().Version?.ToString(3)}");
         _covers = [new CoverArtArchive(http)];
         string cache = Path.Combine(Settings.DataFolder, "cache");
-        _lyrics = new LyricsService([new LrclibProvider(http), new AmllProvider(http, cache)], cache);
+        // AMLL comes first because people time its words by hand. Those in LRCLIB can be far off.
+        _lyrics = new LyricsService([new AmllProvider(http, cache), new LrclibProvider(http)], cache);
         _player = demo ? new DemoPlayer() : new SpotifyPlayer();
         _app = new AppActions
         {
